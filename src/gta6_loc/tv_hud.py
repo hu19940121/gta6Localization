@@ -75,13 +75,13 @@ def control_tv_hud(action: str, tv_ip: str, port: int) -> dict[str, Any]:
     demo_url = f"{live_url}&demo=1"
 
     if action == "start":
-        c, o = _run_adb(adb, ["-s", target, "shell", "am", "start-foreground-service", "-n", SERVICE, "--es", "url", live_url])
+        c, o = _run_adb(adb, ["-s", target, "shell", "am", "start-foreground-service", "-n", SERVICE, "--es", "url", f"'{live_url}'"])
         if c != 0:
             return {"ok": False, "running": False, "message": f"启动悬浮窗失败：{o}"}
-        return {"ok": True, "running": True, "url": live_url, "message": f"已开启显示器 HUD（实时模式）"}
+        return {"ok": True, "running": True, "url": live_url, "message": "已开启显示器 HUD（实时模式）"}
 
     if action == "demo":
-        c, o = _run_adb(adb, ["-s", target, "shell", "am", "start-foreground-service", "-n", SERVICE, "--es", "url", demo_url])
+        c, o = _run_adb(adb, ["-s", target, "shell", "am", "start-foreground-service", "-n", SERVICE, "--es", "url", f"'{demo_url}'"])
         if c != 0:
             return {"ok": False, "running": False, "message": f"启动演示悬浮窗失败：{o}"}
         return {"ok": True, "running": True, "url": demo_url, "message": "已开启显示器 HUD（演示预览模式）"}
