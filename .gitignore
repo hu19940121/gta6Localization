@@ -1,7 +1,7 @@
-# Offline GameSub runtime, native DLLs, fonts, and multi-GB databases
-GameSub/
-GameSub-代码文件清单.json
-使用说明.txt
+# Offline GameSub runtime, native DLLs, fonts, and multi-GB databases (root only)
+/GameSub/
+/GameSub-代码文件清单.json
+/使用说明.txt
 
 # Portable JDK / Android SDK / ADB toolchain
 tools/
