@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import socket
 import subprocess
 import sys
@@ -57,6 +58,7 @@ def main() -> None:
     ensure_resources_prepared()
     settings = load_settings()
     port = pick_available_port(settings.host, settings.port)
+    os.environ["GTA6_LOC_ACTIVE_PORT"] = str(port)
     if port != settings.port:
         print(f"[Port] 端口 {settings.port} 被系统保留或占用，已自动切换至 {port}", flush=True)
     lan_ip = get_lan_ip()

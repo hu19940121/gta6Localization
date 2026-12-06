@@ -1025,6 +1025,48 @@ select {
   text-overflow: ellipsis;
 }
 
+.text-input {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  background: rgba(0, 0, 0, 0.45);
+  color: #ffffff;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 8px;
+  padding: 7px 10px;
+  font-family: var(--font-en), var(--font-zh);
+  font-size: 13px;
+  outline: none;
+}
+.text-input:focus {
+  border-color: rgba(243, 141, 189, 0.65);
+}
+
+.tv-btn-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+.tv-btn-grid .tb-btn {
+  padding: 7px 4px;
+  text-align: center;
+  border-radius: 8px;
+}
+.tv-btn-grid .tb-btn.tv-primary {
+  background: rgba(243, 141, 189, 0.24);
+  border-color: rgba(243, 141, 189, 0.55);
+  color: #ffe0ef;
+}
+.tv-btn-grid .tb-btn.tv-danger {
+  background: rgba(255, 91, 110, 0.14);
+  border-color: rgba(255, 91, 110, 0.42);
+  color: #ffc5cc;
+}
+.tv-btn-grid .tb-btn:disabled {
+  opacity: 0.45;
+  cursor: wait;
+}
+
 .seg {
   display: inline-flex;
   flex: none;

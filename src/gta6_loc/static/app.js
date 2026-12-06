@@ -124,7 +124,8 @@ const state = {
     police_position: "topLeft",
     npc_mode: "precision",
     police_fast_scan: true,
-    reduced_motion: false
+    reduced_motion: false,
+    tv_ip: ""
   },
   resource_status: { stage: "loading", message: "正在连接本地识别服务…" },
   active_device_index: null,
@@ -608,6 +609,9 @@ function syncControlsFromSettings() {
   $("chk-police").checked = !!s.police_enabled;
   $("chk-fast-scan").checked = !!s.police_fast_scan;
   $("chk-reduced-motion").checked = !!s.reduced_motion;
+  if ($("inp-tv-ip") && document.activeElement !== $("inp-tv-ip")) {
+    $("inp-tv-ip").value = s.tv_ip || "";
+  }
 }
 
 function renderHistory() {
@@ -679,7 +683,10 @@ function openDrawer(id) {
   $(id).classList.add("open");
   $("backdrop").classList.add("open");
   document.body.classList.add("ui-active");
-  if (id === "drawer-settings") loadDevices();
+  if (id === "drawer-settings") {
+    loadDevices();
+    if (state.settings.tv_ip) callTvHud("status", true);
+  }
   if (id === "drawer-history") renderHistory();
 }
 function closeDrawers() {
@@ -702,6 +709,56 @@ $("btn-demo").onclick = () => {
 $("btn-pause").onclick = async () => {
   await fetch("/api/pause", { method: "POST" });
 };
+function renderTvHudStatus(info) {
+  if (!info) return;
+  const st = $("tv-hud-state");
+  const box = $("tv-hud-msg");
+  if (st) {
+    if (info.running === true) {
+      st.textContent = "运行中";
+      st.style.color = "var(--ok-green)";
+    } else if (info.running === false) {
+      st.textContent = "未运行";
+      st.style.color = "var(--text-dim)";
+    } else if (info.ok === false) {
+      st.textContent = "连接失败";
+      st.style.color = "var(--alert-red)";
+    }
+  }
+  if (box && info.message) {
+    box.style.display = "block";
+    box.textContent = info.message;
+  }
+}
+
+async function callTvHud(action, silent) {
+  const btns = ["btn-tv-start", "btn-tv-demo", "btn-tv-reload", "btn-tv-stop"].map((id) => $(id)).filter(Boolean);
+  const tvIp = ($("inp-tv-ip")?.value || state.settings.tv_ip || "").trim();
+  if (!silent) {
+    btns.forEach((b) => { b.disabled = true; });
+    renderTvHudStatus({ message: "正在通过无线 ADB 连接显示器…" });
+  }
+  try {
+    const res = await fetch("/api/tv-hud", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action, tv_ip: tvIp })
+    });
+    const data = await res.json();
+    if (!silent || data.ok) renderTvHudStatus(data);
+  } catch (err) {
+    if (!silent) renderTvHudStatus({ ok: false, message: "请求失败，请确认本地字幕服务正在运行" });
+  } finally {
+    if (!silent) btns.forEach((b) => { b.disabled = false; });
+  }
+}
+
+$("btn-tv-start").onclick = () => callTvHud("start", false);
+$("btn-tv-demo").onclick = () => callTvHud("demo", false);
+$("btn-tv-reload").onclick = () => callTvHud("reload", false);
+$("btn-tv-stop").onclick = () => callTvHud("stop", false);
+$("inp-tv-ip").onchange = (e) => patchSettings({ tv_ip: e.target.value.trim() });
+
 $("btn-reset-stream").onclick = async () => {
   await fetch("/api/reset", { method: "POST" });
 };
@@ -839,6 +896,9 @@ function connectWs() {
       case "history_cleared":
         state.history = [];
         renderHistory();
+        break;
+      case "tv_hud_status":
+        renderTvHudStatus(msg.status);
         break;
       case "meter":
         updateMeter(msg.rms || 0, msg.dbfs ?? -96);

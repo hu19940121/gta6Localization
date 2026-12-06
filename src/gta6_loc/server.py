@@ -6,6 +6,7 @@ import asyncio
 from collections import deque
 from contextlib import asynccontextmanager
 from dataclasses import asdict
+import os
 from pathlib import Path
 import time
 from typing import Any
@@ -23,6 +24,7 @@ from .audio import (
     qpc_clock_us,
 )
 from .config import GAMESUB_DIR, UserSettings, load_settings, save_settings
+from .tv_hud import control_tv_hud
 from .worker import GameSubWorkerBridge
 
 STATIC_DIR = Path(__file__).parent / "static"
@@ -44,10 +46,16 @@ class SettingsPatch(BaseModel):
     police_position: str | None = None
     police_fast_scan: bool | None = None
     reduced_motion: bool | None = None
+    tv_ip: str | None = None
 
 
 class DeviceSwitchRequest(BaseModel):
     device_index: int
+
+
+class TvHudRequest(BaseModel):
+    action: str  # start | demo | reload | stop | status
+    tv_ip: str | None = None
 
 
 class LocalizationRuntime:
@@ -390,6 +398,19 @@ async def api_clear_history() -> dict[str, Any]:
     runtime._last_history_keys.clear()
     await runtime.broadcast({"type": "history_cleared"})
     return {"ok": True}
+
+
+@app.post("/api/tv-hud")
+async def api_tv_hud(req: TvHudRequest) -> dict[str, Any]:
+    tv_ip = (req.tv_ip if req.tv_ip is not None else runtime.settings.tv_ip).strip()
+    if tv_ip and tv_ip != runtime.settings.tv_ip:
+        runtime.settings.tv_ip = tv_ip
+        save_settings(runtime.settings)
+        await runtime.broadcast({"type": "settings", "settings": runtime.settings.to_dict()})
+    active_port = int(os.environ.get("GTA6_LOC_ACTIVE_PORT") or runtime.settings.port)
+    result = await asyncio.to_thread(control_tv_hud, req.action, tv_ip, active_port)
+    await runtime.broadcast({"type": "tv_hud_status", "status": result})
+    return result
 
 
 @app.websocket("/ws")
