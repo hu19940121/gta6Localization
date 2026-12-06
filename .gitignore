@@ -1,0 +1,26 @@
+# Offline GameSub runtime, native DLLs, fonts, and multi-GB databases
+GameSub/
+GameSub-代码文件清单.json
+使用说明.txt
+
+# Portable JDK / Android SDK / ADB toolchain
+tools/
+
+# Python virtual environment & caches
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+
+# Android build artifacts, compiled APKs, and local signing keystore
+android-hud/build/
+android-hud/*.apk
+android-hud/*.idsig
+android-hud/*.keystore
+
+# Local runtime settings
+user_settings.json
+*.tmp
+.DS_Store
+Thumbs.db
