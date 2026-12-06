@@ -29,7 +29,7 @@ public class HudOverlayService extends Service {
     private static final String TAG = "Gta6HudOverlay";
     public static final String PREFS = "gta6_hud_prefs";
     public static final String KEY_URL = "hud_url";
-    public static final String DEFAULT_URL = "http://192.168.6.218:18765/?theme=transparent";
+    public static final String DEFAULT_URL = "http://192.168.1.100:18765/?theme=transparent";
     public static final String ACTION_RELOAD = "com.gta6loc.hud.ACTION_RELOAD";
     public static final String ACTION_STOP = "com.gta6loc.hud.ACTION_STOP";
     private static final String CHANNEL_ID = "gta6_hud_overlay";

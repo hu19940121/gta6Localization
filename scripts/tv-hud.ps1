@@ -2,7 +2,7 @@ param(
     [Parameter(Position = 0)]
     [ValidateSet("start", "demo", "reload", "stop", "status")]
     [string]$Action = "start",
-    [string]$TvIp = "192.168.6.164",
+    [string]$TvIp = "",
     [int]$Port = 0
 )
 
@@ -10,18 +10,25 @@ $ErrorActionPreference = "Stop"
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
 $Adb = Join-Path $ProjectRoot "tools\platform-tools\adb.exe"
 if (-not (Test-Path $Adb)) {
-    throw "ADB not found at $Adb"
+    $adbCmd = Get-Command adb -ErrorAction SilentlyContinue
+    if ($adbCmd) { $Adb = $adbCmd.Source }
+    else { throw "ADB not found at $Adb or in PATH." }
+}
+
+$settingsPath = Join-Path $ProjectRoot "user_settings.json"
+$cfg = $null
+if (Test-Path $settingsPath) {
+    try { $cfg = Get-Content -Raw $settingsPath | ConvertFrom-Json } catch {}
+}
+
+if (-not $TvIp) { $TvIp = $env:GTA6_TV_IP }
+if (-not $TvIp -and $cfg -and $cfg.tv_ip) { $TvIp = [string]$cfg.tv_ip }
+if (-not $TvIp) {
+    throw "Missing TV/Monitor IP. Pass -TvIp <IP>, set `$env:GTA6_TV_IP, or set `"tv_ip`" in user_settings.json."
 }
 
 if ($Port -le 0) {
-    $Port = 18765
-    $settingsPath = Join-Path $ProjectRoot "user_settings.json"
-    if (Test-Path $settingsPath) {
-        try {
-            $cfg = Get-Content -Raw $settingsPath | ConvertFrom-Json
-            if ($cfg.port) { $Port = [int]$cfg.port }
-        } catch {}
-    }
+    $Port = if ($cfg -and $cfg.port) { [int]$cfg.port } else { 18765 }
 }
 
 function Get-LanIp {

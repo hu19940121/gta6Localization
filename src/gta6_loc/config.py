@@ -17,6 +17,7 @@ SETTINGS_PATH = PROJECT_ROOT / "user_settings.json"
 class UserSettings:
     host: str = "0.0.0.0"
     port: int = 18765
+    tv_ip: str = ""
     device_index: int | None = None
     language: str = "zh-Hans"  # "zh-Hans" | "zh-Hant"
     display_mode: str = "bilingual"  # "zh" | "bilingual" | "source"
@@ -35,6 +36,7 @@ class UserSettings:
 
     def sanitized(self) -> "UserSettings":
         self.port = max(1024, min(65535, int(self.port)))
+        self.tv_ip = str(self.tv_ip or "").strip()
         if self.language not in ("zh-Hans", "zh-Hant"):
             self.language = "zh-Hans"
         if self.display_mode not in ("zh", "bilingual", "source"):

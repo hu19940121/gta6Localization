@@ -1,11 +1,20 @@
+param(
+    [string]$RepoDir = ""
+)
+
 $ErrorActionPreference = "Stop"
 
 $ProjectRoot = Split-Path -Parent $PSScriptRoot
-$RepoGamesub = "G:\Game\Veyra-LocalizationPlus\scripts\gamesub\python\gamesub"
+if (-not $RepoDir) { $RepoDir = $env:VEYRA_REPO_DIR }
+if (-not $RepoDir) {
+    $RepoDir = Join-Path (Split-Path -Parent $ProjectRoot) "Veyra-LocalizationPlus"
+}
+
+$RepoGamesub = Join-Path $RepoDir "scripts\gamesub\python\gamesub"
 $TargetGamesub = Join-Path $ProjectRoot "GameSub\app\gamesub"
 
 if (-not (Test-Path $RepoGamesub)) {
-    throw "Source repo not found: $RepoGamesub"
+    throw "Source repo not found: $RepoGamesub`nPass -RepoDir <path-to-Veyra-LocalizationPlus> or set `$env:VEYRA_REPO_DIR."
 }
 if (-not (Test-Path $TargetGamesub)) {
     throw "Target GameSub app dir not found: $TargetGamesub"
@@ -21,4 +30,4 @@ foreach ($cache in @((Join-Path $TargetGamesub "__pycache__"), (Join-Path $Targe
 
 $pyCount = (Get-ChildItem $TargetGamesub -Filter "*.py").Count
 $dlls = (Get-ChildItem $TargetGamesub -Filter "*.dll" | ForEach-Object { $_.Name }) -join ", "
-Write-Host "Synced $pyCount Python modules from GitHub repo -> $TargetGamesub (preserved DLLs: $dlls)"
+Write-Host "Synced $pyCount Python modules from $RepoGamesub -> $TargetGamesub (preserved DLLs: $dlls)"

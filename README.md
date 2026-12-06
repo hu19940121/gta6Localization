@@ -25,29 +25,27 @@
 
 ### 1. 直接运行（已完成环境初始化时）
 
-在 PowerShell 任意目录直接执行：
+在项目根目录的 PowerShell 中直接执行：
 
 ```powershell
-G:\Game\gta6Localization\.venv\Scripts\python.exe G:\Game\gta6Localization\run.py
+.\.venv\Scripts\python.exe run.py
 ```
 
-或者进入项目目录用 `uv` 启动：
+或者使用 `uv` 启动：
 
 ```powershell
-cd G:\Game\gta6Localization
 uv run python run.py
 ```
 
 ### 2. 首次部署或重新安装依赖
 
-如果换了电脑或删掉了 `.venv`，只需同步一次轻量依赖（不含 Whisper/CUDA 等重型 AI 包）：
+如果换了电脑或刚 clone 仓库，只需同步一次轻量依赖（不含 Whisper/CUDA 等重型 AI 包），并把 `GameSub` 离线运行库与四库数据放到项目根目录的 `GameSub\` 下：
 
 ```powershell
-cd G:\Game\gta6Localization
 uv sync
 ```
 
-> 若刚替换了新的压缩版 `GameSub` 完整包（存在 `GameSub/prepare-needed.txt`），启动 `run.py` 时会自动调用随包 `prepare_resources` 解压还原警频数据库和倒排索引（仅首次需要，需预留约 12 GiB 磁盘空间）。
+> 若刚替换了压缩版 `GameSub` 完整包（存在 `GameSub/prepare-needed.txt`），启动 `run.py` 时会自动调用随包 `prepare_resources` 解压还原警频数据库和倒排索引（仅首次需要，需预留约 12 GiB 磁盘空间）。
 
 ### 3. 临时更换端口
 
@@ -55,7 +53,7 @@ uv sync
 
 ```powershell
 $env:GTA6_LOC_PORT="19000"
-G:\Game\gta6Localization\.venv\Scripts\python.exe G:\Game\gta6Localization\run.py
+.\.venv\Scripts\python.exe run.py
 ```
 
 ---
@@ -98,7 +96,7 @@ G:\Game\gta6Localization\.venv\Scripts\python.exe G:\Game\gta6Localization\run.p
 ## 目录结构
 
 ```text
-G:\Game\gta6Localization\
+gta6Localization\
 ├─ src\gta6_loc\                 # 后端与前端源码
 │  ├─ config.py                  # 配置定义与 user_settings.json 持久化
 │  ├─ audio.py                   # Windows WASAPI 回环/输入多声道 float32 采集
@@ -125,25 +123,25 @@ G:\Game\gta6Localization\
 
 `android-hud/` 提供一个极简透明悬浮窗空壳 APK（`com.gta6loc.hud`），直接加载本服务的 `http://<电脑局域网IP>:18765/?theme=transparent`，可将 HUD 直接叠在 PS5 Pro 的 HDMI 画面之上：
 
-- 电脑端一键 ADB 快捷控制：
+- 电脑端一键 ADB 快捷控制（首次需传 `-TvIp <显示器IP>`，或在本地 `user_settings.json` 中写入 `"tv_ip"`）：
   ```powershell
-  pwsh -File G:\Game\gta6Localization\scripts\tv-hud.ps1 start   # 开启正式实时 HUD
-  pwsh -File G:\Game\gta6Localization\scripts\tv-hud.ps1 demo    # 开启演示预览 HUD
-  pwsh -File G:\Game\gta6Localization\scripts\tv-hud.ps1 reload  # 刷新显示器上的 HUD
-  pwsh -File G:\Game\gta6Localization\scripts\tv-hud.ps1 stop    # 关闭悬浮窗
+  pwsh -File scripts/tv-hud.ps1 start -TvIp <显示器IP>   # 开启正式实时 HUD
+  pwsh -File scripts/tv-hud.ps1 demo  -TvIp <显示器IP>   # 开启演示预览 HUD
+  pwsh -File scripts/tv-hud.ps1 reload                   # 刷新显示器上的 HUD（已配 tv_ip 时可省略 -TvIp）
+  pwsh -File scripts/tv-hud.ps1 stop                     # 关闭悬浮窗
   ```
 - 也可直接用遥控器打开显示器里的「GTA6 字幕 HUD」开关悬浮窗或修改电脑 IP
-- 编译 APK：`pwsh -File G:\Game\gta6Localization\android-hud\build.ps1`
+- 编译 APK：`pwsh -File android-hud/build.ps1`
 - 所有字幕样式、双布局切换、同步微调只需在手机或电脑浏览器调整，显示器悬浮层会通过 WebSocket 实时同步
 
 ---
 
 ## 从上游同步最新识别源码
 
-当 `G:\Game\Veyra-LocalizationPlus` 执行 `git pull` 更新后，运行以下脚本即可把最新 `gamesub` Python 识别模块同步到本项目（自动保留原有数据库与原生 DLL）：
+当同级目录的 `../Veyra-LocalizationPlus` 执行 `git pull` 更新后，运行以下脚本即可把最新 `gamesub` Python 识别模块同步到本项目（自动保留原有数据库与原生 DLL；如上游仓库在其他路径可加 `-RepoDir <路径>`）：
 
 ```powershell
-pwsh -File G:\Game\gta6Localization\scripts\sync-gamesub.ps1
+pwsh -File scripts/sync-gamesub.ps1
 ```
 
 ---
