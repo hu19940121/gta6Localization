@@ -1,0 +1,857 @@
+// Official lifted low-saturation vehicle & clothing palette from PoliceChannelOverlay.qml
+const VEHICLE_PAINT = {
+  "black": "#A6AAB2", "dark grey": "#A9ADB5", "grey": "#BDC1C8", "gray": "#BDC1C8",
+  "light grey": "#D9DCE1", "white": "#FAFAFA", "silver": "#D2D6DE", "dark silver": "#B2B9C6",
+  "blue": "#83B9FF", "dark blue": "#8CA7EA", "light blue": "#9FD9F5", "navy": "#8CA7EA",
+  "cyan": "#7FDCE0", "teal": "#7CD4C8",
+  "green": "#90D595", "bright green": "#A3EB8B", "olive": "#B7C582",
+  "red": "#F28B86", "dark red": "#D69594", "bright red": "#FF9E8F", "crimson": "#F28B86", "maroon": "#D69594",
+  "orange": "#F2AD71", "dark orange": "#DCA478", "bright orange": "#FFC078",
+  "yellow": "#E8D17A", "bright yellow": "#FAE78C", "gold": "#DFC384",
+  "brown": "#C8A68A", "beige": "#DED0B5", "tan": "#D6C49E",
+  "khaki": "#C8B887", "heather grey": "#BDC1C8",
+  "pink": "#F0A2C5", "purple": "#C6A7EB"
+};
+
+const ROLE_LABEL = {
+  dispatcher: "调度中心",
+  air_dispatch: "空中支援",
+  officer: "警员"
+};
+
+const SVG_ICONS = {
+  visualEye: (c) => `<svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="${c}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 9Q9 2.2 16.5 9Q9 15.8 1.5 9Z"/><circle cx="9" cy="9" r="2.6" fill="${c}" stroke="none"/></svg>`,
+  lostEye: (c) => `<svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="${c}" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 9Q9 2.2 16.5 9Q9 15.8 1.5 9Z"/><circle cx="9" cy="9" r="2.2"/><path d="M3 15L15 3"/></svg>`,
+  reportedDoc: (c) => `<svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="${c}" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round"><rect x="2.2" y="3" width="13.6" height="12" rx="1.2"/><path d="M5.2 6.6H12.8M5.2 10.4H10.8"/></svg>`,
+  respondingDot: (c) => `<svg viewBox="0 0 18 18" width="18" height="18" fill="none" stroke="${c}" stroke-width="1.65"><circle cx="9" cy="9" r="5.5"/><circle cx="9" cy="9" r="2" fill="${c}" stroke="none"/></svg>`,
+  car: `<svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9.5V7.2L4.2 4.4H9.8L12 7.2V9.5Z"/><circle cx="4.3" cy="10.6" r="1.25" fill="currentColor" stroke="none"/><circle cx="9.7" cy="10.6" r="1.25" fill="currentColor" stroke="none"/></svg>`,
+  foot: `<svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="3.2" r="1.7" fill="currentColor" stroke="none"/><path d="M7 5.4L6.2 9.5L4.2 12.6M6.5 9.2L9.5 12.6M4.5 7.2L9.5 7.6"/></svg>`,
+  boat: `<svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9.5H12L10.4 12H3.6Z"/><path d="M5 9.5L6.5 5.5L9.5 9.5"/></svg>`,
+  pin: `<svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 5.5A3.3 3.3 0 1 0 3.7 5.5L7 12.2Z"/><circle cx="7" cy="5.5" r="1.15" fill="currentColor" stroke="none"/></svg>`,
+  dispatcher: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A4 4 0 0 1 10 5.5"/><rect x="1.3" y="5.5" width="1.6" height="3.4"/><rect x="9.1" y="5.5" width="1.6" height="3.4"/><path d="M9.5 9L7.5 10.6H5.5"/></svg>`,
+  officer: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="6" height="6"/><path d="M4 4.5V1.5M5 6.6H7"/><rect x="5" y="8.4" width="2" height="1" fill="currentColor" stroke="none"/></svg>`,
+  air_dispatch: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 3H10.5M6 1.5V9M2 10.5L6 8.5L10 10.5"/></svg>`,
+  radioWave: `<svg viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="6" width="1.5" height="5" rx=".5"/><rect x="5" y="1.5" width="1.5" height="9.5" rx=".5"/><rect x="8" y="4" width="1.5" height="7" rx=".5"/></svg>`
+};
+
+function supportPhase(stage) {
+  switch (String(stage || "")) {
+    case "requested": case "ordered": case "authorized": case "dispatched": case "expected": return "pending";
+    case "en_route": case "arriving": return "incoming";
+    case "withdrawing": case "returning": return "leaving";
+    case "refueling": case "unavailable": return "unavailable";
+    default: return String(stage || "");
+  }
+}
+function stageGlyph(stage) {
+  switch (supportPhase(stage)) {
+    case "pending": return "◷";
+    case "incoming": return "→";
+    case "on_scene": return "▲";
+    case "leaving": case "withdrawn": return "↶";
+    case "unavailable": return "⊘";
+    case "deploying": return "»";
+    default: return "·";
+  }
+}
+function stageLabel(item) {
+  const unit = item.unit || "支援";
+  const phase = supportPhase(item.stage);
+  if (unit === "路障") {
+    if (phase === "pending") return "路障待部署";
+    if (phase === "on_scene") return String(item.label || "路障已设置");
+  }
+  switch (phase) {
+    case "pending": return "等待" + unit;
+    case "incoming": return unit + "在途";
+    case "on_scene": return unit + "已到场";
+    case "leaving": return unit + "撤离中";
+    case "withdrawn": return unit + "已撤离";
+    case "unavailable": return unit + "不可用";
+    case "deploying": return unit + "部署中";
+    case "reported": return unit + "通报";
+    default: return String(item.label || unit);
+  }
+}
+function sourceLabel(src) {
+  switch (src) {
+    case "witness": return "☏ 目击来电";
+    case "cctv": return "▣ 监控录像";
+    default: return "";
+  }
+}
+function factAgeSec(updatedAt, nowS) {
+  if (typeof updatedAt !== "number" || !isFinite(updatedAt) || !nowS) return -1;
+  return nowS - updatedAt;
+}
+function ageColor(updatedAt, nowS) {
+  const a = factAgeSec(updatedAt, nowS);
+  if (a < 0) return "#b5b9c0";
+  if (a <= 3) return "#ffffff";
+  const g = Math.round(255 - Math.min(1, (a - 3) / 27) * 102);
+  return `rgb(${g},${g},${g})`;
+}
+function factInk(updatedAt, nowS, colorKey) {
+  const a = factAgeSec(updatedAt, nowS);
+  const fade = a < 0 ? 0 : Math.max(0, Math.min(1, (a - 3) / 42));
+  const level = (255 - 79 * fade) / 255;
+  const hex = colorKey ? VEHICLE_PAINT[String(colorKey).toLowerCase()] : null;
+  if (!hex) {
+    const g = Math.round(255 * level);
+    return `rgb(${g},${g},${g})`;
+  }
+  const r = Math.round(parseInt(hex.slice(1, 3), 16) * level);
+  const g = Math.round(parseInt(hex.slice(3, 5), 16) * level);
+  const b = Math.round(parseInt(hex.slice(5, 7), 16) * level);
+  return `rgb(${r},${g},${b})`;
+}
+
+const state = {
+  wsConnected: false,
+  paused: false,
+  demo: false,
+  settings: {
+    display_mode: "bilingual",
+    size_preset: 1,
+    theme: "dark",
+    language: "zh-Hans",
+    offset_ms: 0,
+    radio_enabled: true,
+    npc_enabled: true,
+    music_enabled: true,
+    police_enabled: true,
+    police_display_mode: 1,
+    police_position: "topLeft",
+    npc_mode: "precision",
+    police_fast_scan: true,
+    reduced_motion: false
+  },
+  resource_status: { stage: "loading", message: "正在连接本地识别服务…" },
+  active_device_index: null,
+  active_device_name: "",
+  audio_error: "",
+  caption: null,
+  music: null,
+  police: null,
+  clock_s: 0,
+  history: []
+};
+
+const urlParams = new URLSearchParams(location.search);
+const urlTheme = urlParams.get("theme");
+if (urlParams.get("demo") === "1") state.demo = true;
+const $ = (id) => document.getElementById(id);
+
+function esc(s) {
+  return String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+}
+
+function fmtAge(updatedAt, nowS) {
+  if (typeof updatedAt !== "number" || !isFinite(updatedAt) || !nowS) return { text: "", fresh: false };
+  const diff = Math.max(0, Math.floor(nowS - updatedAt));
+  if (diff <= 3) return { text: "刚刚", fresh: true };
+  if (diff < 60) return { text: `${diff}秒前`, fresh: false };
+  return { text: `${Math.min(999, Math.floor(diff / 60))}分钟前`, fresh: false };
+}
+
+function applyThemeAndSize() {
+  const theme = urlTheme || state.settings.theme || "dark";
+  document.body.dataset.theme = theme;
+  document.body.dataset.size = String(state.settings.size_preset ?? 1);
+  document.body.classList.toggle("reduced-motion", !!state.settings.reduced_motion);
+  $("hud").style.transform = "";
+}
+
+function pickText(original, translation) {
+  const mode = state.settings.display_mode || "bilingual";
+  const orig = (original || "").trim();
+  const tr = (translation || "").trim();
+  if (mode === "source") return { primary: orig || tr, secondary: "" };
+  if (mode === "zh") return { primary: tr || orig, secondary: "" };
+  if (tr && orig && tr !== orig) return { primary: tr, secondary: orig };
+  return { primary: tr || orig, secondary: "" };
+}
+
+function getDemoPayload() {
+  const now = Date.now() / 1000;
+  return {
+    clock_s: now,
+    caption: {
+      source_kind: "mixed",
+      channels: [
+        {
+          source_kind: "radio",
+          original: "Welcome back to Vice City FM, traffic is backed up all the way down Ocean Beach!",
+          translation: "欢迎回到罪恶都市调频，海滨大道一路堵得水泄不通！"
+        },
+        {
+          source_kind: "police",
+          speaker_role: "dispatcher",
+          original: "All units, suspect last seen heading north on Washington Beach in a red sports car.",
+          translation: "各单位注意，嫌疑人最后出现于华盛顿海滩向北逃窜，驾驶一辆红色跑车。"
+        },
+        {
+          source_kind: "police",
+          speaker_role: "officer",
+          original: "Copy dispatch, I have visual on the red coupe, requesting air support!",
+          translation: "调度中心收到，我已目视锁定这辆红色跑车，请求空中支援！"
+        }
+      ]
+    },
+    music: {
+      visible: true,
+      title: "Love Is A Long Road",
+      artist: "Tom Petty",
+      instrumental: false,
+      current_index: 1,
+      cues: [
+        { index: 0, original: "There was a girl I knew", translation: "我曾认识一个女孩" },
+        { index: 1, original: "She said she cared about me", translation: "她说她在乎我" },
+        { index: 2, original: "She tried to make my world", translation: "她试着让我的世界" }
+      ]
+    },
+    police: {
+      visual: { state: "lost", updatedAt: now - 2 },
+      search: { state: "active", updatedAt: now - 2 },
+      wantedStyle: { state: "visual_lost", updatedAt: now - 2 },
+      threat: { label: "可能携带武器", certainty: "suspected", updatedAt: now - 8 },
+      mobility: { mode: "car", description: "跑车 · 威皮公路霸者", colorKey: "red", updatedAt: now - 5 },
+      location: { place: "华盛顿海滩 · 海滨大道", source: "witness", updatedAt: now - 2 },
+      clothing: [
+        { subjectId: "suspect_a", parts: { top: { type: "正装衬衫", description: "卡其色 · 正装衬衫", colorKey: "khaki", updatedAt: now - 9 }, bottom: { type: "西裤", description: "深灰西裤", colorKey: "dark grey", updatedAt: now - 9 } } },
+        { subjectId: "suspect_b", parts: { headgear: { type: "棒球帽", description: "黑色棒球帽", colorKey: "black", updatedAt: now - 7 }, top: { type: "战术背心", description: "战术背心", colorKey: "black", updatedAt: now - 7 } } }
+      ],
+      deployments: [
+        { unit: "空中单位", stage: "en_route", updatedAt: now - 4 },
+        { unit: "路障", stage: "on_scene", label: "路障已设置", updatedAt: now - 6 }
+      ]
+    }
+  };
+}
+
+function renderAll() {
+  applyThemeAndSize();
+
+  const src = state.demo ? getDemoPayload() : {
+    caption: state.caption,
+    music: state.music,
+    police: state.police,
+    clock_s: state.clock_s
+  };
+
+  const s = state.settings;
+  const cap = src.caption;
+  const channels = (cap && Array.isArray(cap.channels) && cap.channels.length)
+    ? cap.channels
+    : (cap && (cap.original || cap.translation) ? [cap] : []);
+
+  // 1. Official Dual-Layout Police HUD (Intel Card + Major Event + Radio Strip)
+  const policeZone = $("police-zone");
+  const policeList = $("police-radio-list");
+  const policeCard = $("police-card");
+  const policeMajor = $("police-major");
+  policeZone.dataset.pos = s.police_position || "topLeft";
+
+  const policeLines = s.police_enabled
+    ? channels.filter((c) => (c.source_kind || c.channel) === "police").slice(0, 3)
+    : [];
+  const policeAudioIds = new Set(policeLines.map((l) => l.audio_id).filter(Boolean));
+
+  policeList.innerHTML = policeLines.map((line) => {
+    const rawRole = String(line.speaker_role || "").toLowerCase();
+    const role = (rawRole === "dispatcher" || rawRole === "dispatch" || rawRole === "central_dispatch") ? "dispatcher"
+      : (rawRole === "officer") ? "officer"
+      : (rawRole === "air_dispatch") ? "air_dispatch" : "";
+    const roleName = ROLE_LABEL[role] || "警频";
+    const iconSvg = SVG_ICONS[role] || SVG_ICONS.radioWave;
+    const { primary, secondary } = pickText(line.original, line.translation);
+    return `<div class="police-line" data-role="${esc(role)}">
+      <div class="police-badge">${iconSvg}<span>${esc(roleName)}</span></div>
+      <div class="police-body">
+        <div class="police-zh">${esc(primary)}</div>
+        ${secondary ? `<div class="police-en">${esc(secondary)}</div>` : ""}
+      </div>
+    </div>`;
+  }).join("");
+
+  const pStatus = s.police_enabled && s.police_display_mode === 1 ? src.police : null;
+  let hasPoliceCard = false;
+  let hasMajorEvent = false;
+
+  if (pStatus && Object.keys(pStatus).length > 0) {
+    const nowS = src.clock_s || 0;
+    const STATUS_IDLE_SEC = 30;
+    const stopAt = (pStatus.search && pStatus.search.state === "standdown" && typeof pStatus.search.updatedAt === "number")
+      ? pStatus.search.updatedAt : -1;
+    // Mirror official PoliceChannelOverlay.qml latestStatusUpdate() across all confirmed fact fields
+    let latestUpdate = -1;
+    const scanStamp = (obj) => {
+      if (!obj || typeof obj !== "object") return;
+      for (const [k, v] of Object.entries(obj)) {
+        if ((k === "updatedAt" || k.endsWith("UpdatedAt")) && typeof v === "number" && isFinite(v) && v >= 0 && (!nowS || v <= nowS + 2)) {
+          if (v > latestUpdate) latestUpdate = v;
+        }
+      }
+    };
+    for (const key of ["visual","search","wantedStyle","threat","mobility","displayLocation","location","knownLocation","deploymentLocation","suspects","intelligenceUpdate","lastReport"]) {
+      scanStamp(pStatus[key]);
+    }
+    const rawAppsForStamp = Array.isArray(pStatus.appearances) ? pStatus.appearances : (pStatus.appearance ? [pStatus.appearance] : []);
+    for (const p of rawAppsForStamp) if (p && p.subjectId !== "suspect_c") scanStamp(p);
+    for (const p of (pStatus.clothing || [])) {
+      if (!p || p.subjectId === "suspect_c") continue;
+      for (const pt of Object.values(p.parts || {})) scanStamp(pt);
+    }
+    for (const d of (pStatus.deployments || [])) scanStamp(d);
+    const cardIdleExpired = !!(nowS && latestUpdate >= 0 && (nowS - latestUpdate >= STATUS_IDLE_SEC));
+    const factEligible = (f) => {
+      if (cardIdleExpired) return false;
+      if (!f || typeof f.updatedAt !== "number" || !isFinite(f.updatedAt)) return false;
+      if (f.updatedAt <= stopAt) return false;
+      if (nowS && f.updatedAt > nowS + 2) return false;
+      return true;
+    };
+    const visual = pStatus.visual && pStatus.visual.state && factEligible(pStatus.visual) ? pStatus.visual : null;
+    const search = pStatus.search && pStatus.search.state && pStatus.search.state !== "standdown" && factEligible(pStatus.search) ? pStatus.search : null;
+    const wantedStyle = pStatus.wantedStyle && factEligible(pStatus.wantedStyle) ? pStatus.wantedStyle : null;
+    const vState = visual ? String(visual.state) : "";
+    const vAge = visual ? factAgeSec(visual.updatedAt, nowS) : -1;
+    const vStale = visual !== null && vAge > 45;
+    const isVisConfirmed = !vStale && (vState === "visual" || vState === "regained");
+    const wantedState = wantedStyle?.state || (isVisConfirmed ? "pursuit" : vState === "lost" ? "visual_lost" : (vState === "reported" || vState === "suspected") ? "reported" : "responding");
+    const wantedHeat = wantedState === "heat_known" || wantedState === "heat_unknown";
+    const accentColor = wantedHeat ? "#ED2939" : (wantedState === "pursuit" || wantedState === "reported") ? "#FFFFFF" : "#999999";
+
+    const visLabelMap = { visual: "报告目视", regained: "恢复目视", lost: "失去目视", reported: "接到报案", suspected: "疑似发现" };
+    const visLabel = visLabelMap[vState] || (visual?.detail ? String(visual.detail) : (search ? "搜索通报" : ""));
+    const visHead = vStale && visLabel ? ("末次：" + visLabel) : visLabel;
+    const searchLabel = search ? (search.state === "active" ? "继续搜索" : search.state === "ordered" ? "已下达搜索指令" : (search.label || "")) : "";
+    const mergeSearch = !!(visual && search && search.state === "active" && vState === "lost");
+    const headline = wantedHeat
+      ? (wantedState === "heat_known" ? "区域警戒 · 特征已知" : "区域警戒 · 特征未知")
+      : ((visHead + (mergeSearch ? " · " + searchLabel : "")) || (wantedState === "reported" ? "接到报案" : "正在响应"));
+    const primaryStamp = wantedStyle && (wantedHeat || !visual) ? wantedStyle.updatedAt : visual ? visual.updatedAt : undefined;
+    const headAge = fmtAge(primaryStamp, nowS);
+    const headIcon = wantedHeat || vState === "reported" ? SVG_ICONS.reportedDoc(accentColor)
+      : (vState === "visual" || vState === "regained") ? SVG_ICONS.visualEye(accentColor)
+      : vState === "lost" ? SVG_ICONS.lostEye(accentColor)
+      : SVG_ICONS.respondingDot(accentColor);
+
+    // Mobility & Location rows (direct sight suppresses known-location history, preserves deploymentLocation)
+    const mob = pStatus.mobility && (pStatus.mobility.description || pStatus.mobility.mode) && factEligible(pStatus.mobility) ? pStatus.mobility : null;
+    let locCand = (pStatus.displayLocation && pStatus.displayLocation.place) ? pStatus.displayLocation
+      : (pStatus.location && String(pStatus.location.place || "").trim()) ? pStatus.location : null;
+    if (locCand && locCand.kind !== "deployment" && visual && (vState === "visual" || vState === "regained")
+        && visual.timeScope !== "historical" && !(wantedHeat || wantedState === "inactive")) {
+      const depLoc = pStatus.deploymentLocation;
+      locCand = (depLoc && String(depLoc.place || "").trim() && factEligible(depLoc))
+        ? { ...depLoc, kind: "deployment" } : null;
+    }
+    const loc = locCand && factEligible(locCand) ? locCand : null;
+    const factRows = [];
+    if (mob) {
+      const mobLabel = mob.mode === "foot" ? "移动" : "载具";
+      const mobGlyph = mob.mode === "foot" ? SVG_ICONS.foot : mob.mode === "boat" ? SVG_ICONS.boat : SVG_ICONS.car;
+      const mobText = mob.description || mob.model || mob.vehicleClass || (mob.mode === "foot" ? "徒步" : "未知车辆");
+      const ink = factInk(mob.updatedAt, nowS, mob.colorKey);
+      factRows.push(`<div class="pc-row"><span class="pc-k">${mobLabel}</span><span class="pc-glyph">${mobGlyph}</span><span class="pc-v" style="color:${ink}">${esc(mobText)}</span><span></span></div>`);
+    }
+    if (loc && loc.place) {
+      const locTitle = loc.kind === "deployment" ? "部署点" : "最后位置";
+      const ink = factInk(loc.updatedAt, nowS, null);
+      const srcTag = sourceLabel(loc.source);
+      factRows.push(`<div class="pc-row"><span class="pc-k">${locTitle}</span><span class="pc-glyph">${SVG_ICONS.pin}</span><span class="pc-v" style="color:${ink}">${esc(loc.place)}</span>${srcTag ? `<span class="pc-src-badge">${esc(srcTag)}</span>` : "<span></span>"}</div>`);
+    }
+
+    // Appearance + Clothing (aligned with e6bb4039: includes known/identityConfirmed and jason/lucia ranking)
+    const appRaw = Array.isArray(pStatus.appearances) ? pStatus.appearances : (pStatus.appearance ? [pStatus.appearance] : []);
+    const peopleMap = [];
+    for (const item of appRaw) {
+      if (item && (item.description || item.marking || item.known === true || item.identityConfirmed === true)
+          && item.subjectId !== "suspect_c" && factEligible(item)) {
+        peopleMap.push({ ...item, rows: [] });
+      }
+    }
+    for (const person of (pStatus.clothing || [])) {
+      if (!person || person.subjectId === "suspect_c") continue;
+      const parts = person.parts || {};
+      const outfit = factEligible(parts.fullBody) ? parts.fullBody : null;
+      const seps = [parts.top, parts.bottom].filter((x) => factEligible(x));
+      const useOutfit = outfit && seps.every((x) => Number(x.updatedAt || 0) <= Number(outfit.updatedAt || 0));
+      const keys = useOutfit ? ["headgear", "fullBody"] : ["headgear", "top", "bottom"];
+      const rows = keys.map((k) => parts[k]).filter((pt) => pt && (pt.type || pt.description) && factEligible(pt));
+      if (!rows.length) continue;
+      const existing = peopleMap.find((p) => p.subjectId === person.subjectId
+        && (person.subjectId !== "unattributed" || (person.reportId && p.reportId === person.reportId)));
+      if (existing) existing.rows = rows;
+      else peopleMap.push({ subjectId: person.subjectId, rows });
+    }
+    const rankOrder = { suspect_a: 0, suspect_b: 1, suspect_single: 2, jason_duval: 3, lucia_caminos: 4 };
+    peopleMap.sort((a, b) => (rankOrder[a.subjectId] ?? 5) - (rankOrder[b.subjectId] ?? 5));
+    const people = peopleMap.slice(0, 2);
+
+    const threat = pStatus.threat && pStatus.threat.label && factEligible(pStatus.threat) ? pStatus.threat : null;
+    const suspects = pStatus.suspects && ["identified", "multiple", "split"].includes(pStatus.suspects.state) && factEligible(pStatus.suspects) ? pStatus.suspects : null;
+    let appHtml = "";
+    if (people.length || threat || suspects) {
+      const subjectTitle = (p) => {
+        if (p.identityConfirmed && p.name) return p.name;
+        if (p.subjectId === "suspect_a") return "嫌犯 A";
+        if (p.subjectId === "suspect_b") return "嫌犯 B";
+        return people.length > 1 ? "嫌犯" : "";
+      };
+      const colsHtml = people.map((p) => {
+        const title = subjectTitle(p);
+        const lines = [];
+        if (p.description) lines.push(`<div class="pc-garment" style="color:${factInk(p.updatedAt, nowS, null)}">${esc(p.description)}</div>`);
+        for (const g of (p.rows || [])) {
+          const gText = g.type || g.description;
+          const gInk = factInk(g.updatedAt, nowS, g.colorKey);
+          lines.push(`<div class="pc-garment" style="color:${gInk}">${esc(gText)}</div>`);
+        }
+        return `<div class="pc-person">${title ? `<div class="pc-person-title">${esc(title)}</div>` : ""}${lines.join("")}</div>`;
+      }).join("");
+      appHtml = `<div class="pc-app-sec">
+        <div class="pc-app-head">
+          <span class="pc-app-title">${suspects?.state === "identified" && !people.length ? esc(suspects.label) : "警方掌握的外观"}</span>
+          ${suspects?.state === "identified" && people.length ? `<span class="pc-id-badge">${esc(suspects.label || "警方已确认身份")}</span>` : ""}
+          ${threat ? `<span class="pc-threat ${threat.certainty === "confirmed" ? "confirmed" : ""}">${esc(threat.label)}</span>` : ""}
+        </div>
+        ${colsHtml ? `<div class="pc-people">${colsHtml}</div>` : ""}
+      </div>`;
+    }
+
+    // Deployments (auto-retire after 20s unless matching active radio audioId, sorted by phase)
+    const depRanks = { on_scene: 0, incoming: 1, deploying: 1, pending: 2, reported: 3, unavailable: 4, leaving: 5, withdrawn: 6 };
+    const hasCoreFacts = !!(visual || search || wantedStyle || mob || loc || people.length || threat || suspects);
+    const activeDeps = (Array.isArray(pStatus.deployments) ? pStatus.deployments : [])
+      .filter((d) => {
+        if (!d || !d.stage || !factEligible(d)) return false;
+        if (!hasCoreFacts) return true;
+        const age = factAgeSec(d.updatedAt, nowS);
+        return age < 0 || age <= 20 || (d.assetId && policeAudioIds.has(d.assetId));
+      })
+      .sort((a, b) => (depRanks[supportPhase(a.stage)] ?? 99) - (depRanks[supportPhase(b.stage)] ?? 99));
+
+    const depsHtml = activeDeps.length
+      ? `<div class="pc-deploys ${activeDeps.length === 1 ? "single" : ""}">${activeDeps.map((d) => {
+          const phase = supportPhase(d.stage);
+          const urgent = phase === "on_scene";
+          const age = factAgeSec(d.updatedAt, nowS);
+          const stale = age > 45;
+          return `<div class="pc-dep-chip ${urgent ? "urgent" : ""} ${stale ? "stale" : ""}">
+            <span class="pc-dep-glyph">${stageGlyph(d.stage)}</span>
+            <span class="pc-dep-text" style="color:${factInk(d.updatedAt, nowS, null)}">${esc(stageLabel(d))}</span>
+          </div>`;
+        }).join("")}</div>`
+      : "";
+
+    // Transient Major Event Banner (6.5s lifetime)
+    const major = pStatus.majorEvent && pStatus.majorEvent.label ? pStatus.majorEvent : null;
+    if (major) {
+      const mAge = factAgeSec(major.updatedAt, nowS);
+      if (mAge >= 0 && mAge <= 6.5) {
+        hasMajorEvent = true;
+        const pct = Math.max(0, Math.min(100, (1 - mAge / 6.5) * 100));
+        policeMajor.innerHTML = `<span class="pm-icon">▲</span><span class="pm-label">${esc(major.label)}</span><span class="pm-tag">警情变更</span><div class="pm-bar" style="width:${pct.toFixed(1)}%"></div>`;
+        policeMajor.classList.add("visible");
+      }
+    }
+
+    const hasDetails = !!(factRows.length || appHtml || depsHtml);
+    if (hasCoreFacts || depsHtml) {
+      hasPoliceCard = true;
+      policeCard.dataset.wanted = wantedState;
+      policeCard.classList.toggle("resting", !policeLines.length && !hasMajorEvent);
+      policeCard.innerHTML = `
+        <div class="pc-header">
+          <span class="pc-header-icon">${headIcon}</span>
+          <span class="pc-headline">${esc(headline)}</span>
+          <span class="pc-age" style="color:${ageColor(primaryStamp, nowS)}">${esc(headAge.text)}</span>
+        </div>
+        ${search && visual && !mergeSearch ? `<div class="pc-search-sub">${esc(searchLabel)}</div>` : ""}
+        ${hasDetails ? `<div class="pc-divider"></div>` : ""}
+        ${factRows.length ? `<div class="pc-facts">${factRows.join("")}</div>` : ""}
+        ${factRows.length && appHtml ? `<div class="pc-divider"></div>` : ""}
+        ${appHtml}
+        ${(factRows.length || appHtml) && depsHtml ? `<div class="pc-divider"></div>` : ""}
+        ${depsHtml}
+      `;
+      policeCard.classList.add("visible");
+    }
+  }
+  if (!hasPoliceCard) {
+    policeCard.classList.remove("visible");
+    policeCard.innerHTML = "";
+  }
+  if (!hasMajorEvent) {
+    policeMajor.classList.remove("visible");
+    policeMajor.innerHTML = "";
+  }
+
+  // 2. Music Lyrics Rail
+  const musicZone = $("music-zone");
+  const song = s.music_enabled ? src.music : null;
+  const hasMusic = !!(song && song.title);
+  if (hasMusic) {
+    musicZone.classList.add("visible");
+    $("music-title").textContent = song.title;
+    $("music-artist").textContent = song.artist || "";
+    const cues = Array.isArray(song.cues) ? song.cues : [];
+    const curIdx = typeof song.current_index === "number" ? song.current_index : -1;
+    if (song.instrumental && !cues.length) {
+      $("lyrics-lines").innerHTML = `<div class="lyric-item neighbor"><div class="lyric-primary">♪ 纯音乐，请欣赏</div></div>`;
+    } else {
+      $("lyrics-lines").innerHTML = cues.map((cue) => {
+        const isCur = cue.index === curIdx;
+        const { primary, secondary } = pickText(cue.original, cue.translation);
+        return `<div class="lyric-item ${isCur ? "current" : "neighbor"}">
+          <div class="lyric-primary">${esc(primary)}</div>
+          ${isCur && secondary ? `<div class="lyric-secondary">${esc(secondary)}</div>` : ""}
+        </div>`;
+      }).join("");
+    }
+  } else {
+    musicZone.classList.remove("visible");
+  }
+
+  // 3. Main Bottom Caption (Radio / Podcast > NPC; Radio/Music hides NPC per HUD contract)
+  const radioItem = s.radio_enabled
+    ? channels.find((c) => ["radio", "podcast"].includes(c.source_kind || c.channel))
+    : null;
+  const npcItem = (s.npc_enabled && !radioItem && !hasMusic)
+    ? channels.find((c) => (c.source_kind || c.channel) === "npc")
+    : null;
+  const fallbackItem = (!radioItem && !npcItem && s.radio_enabled)
+    ? channels.find((c) => !["police", "music", "npc"].includes(c.source_kind || c.channel))
+    : null;
+  const mainItem = radioItem || npcItem || fallbackItem;
+
+  const capPri = $("caption-primary");
+  const capSec = $("caption-secondary");
+  if (mainItem) {
+    const kind = mainItem.source_kind || mainItem.channel || "";
+    const prefix = kind === "radio" ? "电台：" : kind === "podcast" ? "播客：" : kind === "npc" ? "路人：" : "";
+    const { primary, secondary } = pickText(mainItem.original, mainItem.translation);
+    capPri.innerHTML = prefix
+      ? `<span class="caption-prefix ${esc(kind)}">${esc(prefix)}</span>${esc(primary)}`
+      : esc(primary);
+    capSec.textContent = secondary;
+  } else {
+    capPri.innerHTML = "";
+    capSec.textContent = "";
+  }
+
+  // 4. Standby visibility & status bar
+  const anyContent = !!(mainItem || hasMusic || policeLines.length || hasPoliceCard || hasMajorEvent);
+  $("standby").classList.toggle("hidden", anyContent);
+  renderStatus();
+}
+
+function renderStatus() {
+  const dot = $("status-dot");
+  const lbl = $("status-label");
+  const rs = state.resource_status || {};
+  dot.className = "dot";
+
+  if (!state.wsConnected) {
+    dot.classList.add("error");
+    lbl.textContent = "已断开，重连中…";
+    $("standby-msg").textContent = "与本地字幕服务断开连接，正在自动重连…";
+  } else if (state.paused) {
+    dot.classList.add("paused");
+    lbl.textContent = "已暂停";
+    $("standby-msg").textContent = "识别已暂停 · 点击右上角「继续」恢复监听";
+  } else if (state.audio_error) {
+    dot.classList.add("error");
+    lbl.textContent = "音频异常";
+    $("standby-msg").textContent = state.audio_error;
+  } else if (rs.stage === "error") {
+    dot.classList.add("error");
+    lbl.textContent = "引擎出错";
+    $("standby-msg").textContent = rs.message || "字幕引擎加载失败";
+  } else if (rs.stage === "ready" || rs.stage === "partial") {
+    dot.classList.add("ready");
+    lbl.textContent = state.demo ? "演示模式" : "监听中";
+    const dev = state.active_device_name ? `设备：${state.active_device_name}` : "等待音频输入";
+    $("standby-msg").textContent = `${rs.message || "字幕库就绪"} · ${dev}`;
+  } else {
+    lbl.textContent = "加载中…";
+    $("standby-msg").textContent = rs.message || "正在加载字幕数据库…";
+  }
+
+  $("engine-status-box").textContent = [
+    rs.message || "状态未知",
+    state.active_device_name ? `当前音频：${state.active_device_name}` : "",
+    state.audio_error ? `音频错误：${state.audio_error}` : ""
+  ].filter(Boolean).join("\n");
+
+  $("btn-pause").textContent = state.paused ? "继续" : "暂停";
+  $("btn-pause").classList.toggle("active", state.paused);
+  $("btn-demo").classList.toggle("active", state.demo);
+}
+
+function syncControlsFromSettings() {
+  const s = state.settings;
+  document.querySelectorAll(".seg[data-seg]").forEach((seg) => {
+    const key = seg.dataset.seg;
+    const val = String(s[key]);
+    seg.querySelectorAll("button").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.val === val);
+    });
+  });
+  $("rng-offset").value = String(s.offset_ms || 0);
+  $("offset-val").textContent = `${s.offset_ms > 0 ? "+" : ""}${s.offset_ms || 0} ms`;
+  $("chk-radio").checked = !!s.radio_enabled;
+  $("chk-npc").checked = !!s.npc_enabled;
+  $("chk-music").checked = !!s.music_enabled;
+  $("chk-police").checked = !!s.police_enabled;
+  $("chk-fast-scan").checked = !!s.police_fast_scan;
+  $("chk-reduced-motion").checked = !!s.reduced_motion;
+}
+
+function renderHistory() {
+  const box = $("history-list");
+  if (!state.history.length) {
+    box.innerHTML = `<div class="status-box" style="text-align:center;padding:24px">暂无识别记录，播放游戏音频后会自动记在这里</div>`;
+    return;
+  }
+  const kindLabel = { radio: "电台", podcast: "播客", npc: "路人", police: "警频" };
+  box.innerHTML = [...state.history].reverse().map((h) => {
+    const tag = kindLabel[h.kind] || h.kind;
+    const role = h.kind === "police" && ROLE_LABEL[h.speaker_role] ? ` · ${ROLE_LABEL[h.speaker_role]}` : "";
+    return `<div class="hist-item">
+      <div class="hist-meta">
+        <span class="hist-tag ${esc(h.kind)}">${esc(tag + role)}</span>
+        <span>${esc(h.time)}</span>
+      </div>
+      ${h.translation ? `<div class="hist-zh">${esc(h.translation)}</div>` : ""}
+      ${h.original ? `<div class="hist-en">${esc(h.original)}</div>` : ""}
+    </div>`;
+  }).join("");
+}
+
+async function patchSettings(patch) {
+  Object.assign(state.settings, patch);
+  syncControlsFromSettings();
+  renderAll();
+  try {
+    await fetch("/api/settings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch)
+    });
+  } catch (_) {}
+}
+
+async function loadDevices() {
+  try {
+    const data = await (await fetch("/api/devices")).json();
+    const sel = $("sel-device");
+    sel.innerHTML = (data.devices || []).map((d) => {
+      const tag = d.is_loopback ? "[系统回环]" : "[输入设备]";
+      const def = d.is_default ? " ★" : "";
+      const info = `${d.sample_rate}Hz/${d.channels}ch`;
+      return `<option value="${d.index}">${esc(`${tag} ${d.name} (${info})${def}`)}</option>`;
+    }).join("");
+    if (data.active_device_index != null) {
+      sel.value = String(data.active_device_index);
+    }
+  } catch (_) {}
+}
+
+function updateMeter(rms, dbfs) {
+  const pct = Math.max(0, Math.min(100, ((dbfs + 72) / 66) * 100));
+  $("mini-meter-fill").style.width = `${pct.toFixed(0)}%`;
+  $("lg-meter-fill").style.width = `${pct.toFixed(0)}%`;
+  $("meter-db").textContent = `${Number(dbfs).toFixed(1)} dB`;
+  const bars = $("standby-wave").children;
+  for (let i = 0; i < bars.length; i++) {
+    const weight = 1 - Math.abs(i - 3) * 0.18;
+    const h = Math.max(3, Math.min(18, 3 + (pct / 100) * 18 * weight * (0.75 + Math.random() * 0.45)));
+    bars[i].style.height = `${h.toFixed(1)}px`;
+  }
+}
+
+// Drawers
+function openDrawer(id) {
+  closeDrawers();
+  $(id).classList.add("open");
+  $("backdrop").classList.add("open");
+  document.body.classList.add("ui-active");
+  if (id === "drawer-settings") loadDevices();
+  if (id === "drawer-history") renderHistory();
+}
+function closeDrawers() {
+  $("drawer-settings").classList.remove("open");
+  $("drawer-history").classList.remove("open");
+  $("backdrop").classList.remove("open");
+  document.body.classList.remove("ui-active");
+}
+
+$("btn-settings").onclick = () => openDrawer("drawer-settings");
+$("btn-history").onclick = () => openDrawer("drawer-history");
+$("close-settings").onclick = closeDrawers;
+$("close-history").onclick = closeDrawers;
+$("backdrop").onclick = closeDrawers;
+
+$("btn-demo").onclick = () => {
+  state.demo = !state.demo;
+  renderAll();
+};
+$("btn-pause").onclick = async () => {
+  await fetch("/api/pause", { method: "POST" });
+};
+$("btn-reset-stream").onclick = async () => {
+  await fetch("/api/reset", { method: "POST" });
+};
+$("btn-clear-history").onclick = async () => {
+  await fetch("/api/history/clear", { method: "POST" });
+};
+$("btn-refresh-dev").onclick = loadDevices;
+
+$("sel-device").onchange = async (e) => {
+  const idx = Number(e.target.value);
+  if (!isNaN(idx)) {
+    await fetch("/api/device", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ device_index: idx })
+    });
+  }
+};
+
+document.querySelectorAll(".seg[data-seg]").forEach((seg) => {
+  const key = seg.dataset.seg;
+  seg.querySelectorAll("button").forEach((btn) => {
+    btn.onclick = () => {
+      const raw = btn.dataset.val;
+      const val = (key === "size_preset" || key === "police_display_mode") ? Number(raw) : raw;
+      patchSettings({ [key]: val });
+    };
+  });
+});
+
+$("rng-offset").oninput = (e) => {
+  const v = Number(e.target.value);
+  $("offset-val").textContent = `${v > 0 ? "+" : ""}${v} ms`;
+};
+$("rng-offset").onchange = (e) => patchSettings({ offset_ms: Number(e.target.value) });
+$("btn-offset-zero").onclick = () => patchSettings({ offset_ms: 0 });
+
+$("chk-radio").onchange = (e) => patchSettings({ radio_enabled: e.target.checked });
+$("chk-npc").onchange = (e) => patchSettings({ npc_enabled: e.target.checked });
+$("chk-music").onchange = (e) => patchSettings({ music_enabled: e.target.checked });
+$("chk-police").onchange = (e) => patchSettings({ police_enabled: e.target.checked });
+$("chk-fast-scan").onchange = (e) => patchSettings({ police_fast_scan: e.target.checked });
+$("chk-reduced-motion").onchange = (e) => patchSettings({ reduced_motion: e.target.checked });
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") closeDrawers();
+});
+
+// WebSocket connection with auto-reconnect
+let ws;
+function connectWs() {
+  const proto = location.protocol === "https:" ? "wss:" : "ws:";
+  ws = new WebSocket(`${proto}//${location.host}/ws`);
+  ws.onopen = () => {
+    state.wsConnected = true;
+    renderStatus();
+  };
+  ws.onclose = () => {
+    state.wsConnected = false;
+    renderStatus();
+    setTimeout(connectWs, 1200);
+  };
+  ws.onmessage = (ev) => {
+    let msg;
+    try { msg = JSON.parse(ev.data); } catch { return; }
+    switch (msg.type) {
+      case "init":
+        Object.assign(state.settings, msg.settings || {});
+        state.paused = !!msg.paused;
+        state.active_device_index = msg.active_device_index;
+        state.active_device_name = msg.active_device_name || "";
+        state.audio_error = msg.audio_error || "";
+        state.resource_status = msg.resource_status || state.resource_status;
+        state.caption = msg.caption || null;
+        state.music = msg.music || null;
+        state.police = msg.police || null;
+        state.clock_s = msg.clock_s || 0;
+        state.history = msg.history || [];
+        syncControlsFromSettings();
+        renderAll();
+        break;
+      case "settings":
+        Object.assign(state.settings, msg.settings || {});
+        syncControlsFromSettings();
+        renderAll();
+        break;
+      case "resource_status":
+        state.resource_status = msg.status || state.resource_status;
+        renderStatus();
+        break;
+      case "caption":
+        state.caption = msg.caption || null;
+        if (msg.clock_s) state.clock_s = msg.clock_s;
+        if (Array.isArray(msg.history_added) && msg.history_added.length) {
+          state.history.push(...msg.history_added);
+          if (state.history.length > 150) state.history = state.history.slice(-150);
+          if ($("drawer-history").classList.contains("open")) renderHistory();
+        }
+        renderAll();
+        break;
+      case "music":
+        state.music = msg.music || null;
+        if (msg.clock_s) state.clock_s = msg.clock_s;
+        renderAll();
+        break;
+      case "police":
+        state.police = msg.status || null;
+        if (msg.clock_s) state.clock_s = msg.clock_s;
+        renderAll();
+        break;
+      case "clock":
+        if (msg.clock_s) state.clock_s = msg.clock_s;
+        if (state.police || state.demo) renderAll();
+        break;
+      case "clear":
+        state.caption = null;
+        state.music = null;
+        state.police = null;
+        renderAll();
+        break;
+      case "paused":
+        state.paused = !!msg.paused;
+        renderStatus();
+        break;
+      case "device_changed":
+        state.active_device_index = msg.device_index;
+        state.active_device_name = msg.device_name || "";
+        state.audio_error = "";
+        renderStatus();
+        break;
+      case "audio_error":
+        state.audio_error = msg.message || "";
+        renderStatus();
+        break;
+      case "history_cleared":
+        state.history = [];
+        renderHistory();
+        break;
+      case "meter":
+        updateMeter(msg.rms || 0, msg.dbfs ?? -96);
+        if (msg.clock_s) state.clock_s = msg.clock_s;
+        break;
+    }
+  };
+}
+
+setInterval(() => {
+  if (state.demo) renderAll();
+}, 1000);
+
+syncControlsFromSettings();
+renderAll();
+connectWs();

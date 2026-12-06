@@ -99,18 +99,24 @@ G:\Game\gta6Localization\.venv\Scripts\python.exe G:\Game\gta6Localization\run.p
 
 ```text
 G:\Game\gta6Localization\
-├─ GameSub\                   # 离线 GameSub 运行时、原生 DLL、四类数据库与字体（不进 Git）
-├─ src\gta6_loc\
-│  ├─ config.py               # 配置定义与 user_settings.json 持久化
-│  ├─ audio.py                # Windows WASAPI 回环/输入多声道 float32 采集
-│  ├─ worker.py               # VASR v2 协议子进程桥接（对接 GameSub veyra-worker）
-│  ├─ server.py               # FastAPI + WebSocket 实时广播 + 字体与静态资源托管
-│  └─ static\index.html       # 游戏风响应式 Web HUD 前端（双布局警频 + 滚动歌词 + 主字幕）
-├─ android-hud\               # 小米/Android TV 透明悬浮窗空壳 App 源码与构建脚本
-├─ sync_gamesub_from_github.ps1 # 从 Veyra-LocalizationPlus 源码仓一键同步最新 gamesub Python 模块
-├─ run.py                     # 服务启动入口
-├─ pyproject.toml             # uv 轻量依赖声明
-└─ README.md                  # 本使用文档
+├─ src\gta6_loc\                 # 后端与前端源码
+│  ├─ config.py                  # 配置定义与 user_settings.json 持久化
+│  ├─ audio.py                   # Windows WASAPI 回环/输入多声道 float32 采集
+│  ├─ worker.py                  # VASR v2 协议子进程桥接（对接 GameSub veyra-worker）
+│  ├─ server.py                  # FastAPI + WebSocket 实时广播 + 字体与静态资源托管
+│  └─ static\
+│     ├─ index.html              # HUD 页面结构
+│     ├─ hud.css                 # 游戏风响应式样式（双布局警频 + 歌词 + 主字幕）
+│     └─ app.js                  # WebSocket 渲染、警情归并与交互控制逻辑
+├─ android-hud\                  # 小米/Android TV 透明悬浮窗空壳 App 源码与构建脚本
+├─ scripts\
+│  ├─ sync-gamesub.ps1           # 从 Veyra-LocalizationPlus 源码仓一键同步最新 gamesub 模块
+│  └─ tv-hud.ps1                 # 一键 ADB 控制显示器悬浮窗（start / demo / reload / stop / status）
+├─ run.py                        # 服务启动入口
+├─ pyproject.toml                # uv 轻量依赖声明
+├─ GameSub\                      # 离线运行库、原生 DLL、四类数据库与字体（不进 Git）
+├─ tools\                        # 便携 ADB / 编译工具链（不进 Git）
+└─ README.md                     # 本使用文档
 ```
 
 ---
@@ -119,8 +125,15 @@ G:\Game\gta6Localization\
 
 `android-hud/` 提供一个极简透明悬浮窗空壳 APK（`com.gta6loc.hud`），直接加载本服务的 `http://<电脑局域网IP>:18765/?theme=transparent`，可将 HUD 直接叠在 PS5 Pro 的 HDMI 画面之上：
 
-- 编译 APK：`pwsh -File android-hud/build.ps1`（依赖 `tools/jdk17` 与 `tools/android-sdk`）
-- 遥控器打开「GTA6 字幕 HUD」即可开启/关闭悬浮窗或修改电脑 IP
+- 电脑端一键 ADB 快捷控制：
+  ```powershell
+  pwsh -File G:\Game\gta6Localization\scripts\tv-hud.ps1 start   # 开启正式实时 HUD
+  pwsh -File G:\Game\gta6Localization\scripts\tv-hud.ps1 demo    # 开启演示预览 HUD
+  pwsh -File G:\Game\gta6Localization\scripts\tv-hud.ps1 reload  # 刷新显示器上的 HUD
+  pwsh -File G:\Game\gta6Localization\scripts\tv-hud.ps1 stop    # 关闭悬浮窗
+  ```
+- 也可直接用遥控器打开显示器里的「GTA6 字幕 HUD」开关悬浮窗或修改电脑 IP
+- 编译 APK：`pwsh -File G:\Game\gta6Localization\android-hud\build.ps1`
 - 所有字幕样式、双布局切换、同步微调只需在手机或电脑浏览器调整，显示器悬浮层会通过 WebSocket 实时同步
 
 ---
@@ -130,7 +143,7 @@ G:\Game\gta6Localization\
 当 `G:\Game\Veyra-LocalizationPlus` 执行 `git pull` 更新后，运行以下脚本即可把最新 `gamesub` Python 识别模块同步到本项目（自动保留原有数据库与原生 DLL）：
 
 ```powershell
-pwsh -File G:\Game\gta6Localization\sync_gamesub_from_github.ps1
+pwsh -File G:\Game\gta6Localization\scripts\sync-gamesub.ps1
 ```
 
 ---

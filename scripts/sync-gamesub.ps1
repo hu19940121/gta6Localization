@@ -1,7 +1,8 @@
 $ErrorActionPreference = "Stop"
 
+$ProjectRoot = Split-Path -Parent $PSScriptRoot
 $RepoGamesub = "G:\Game\Veyra-LocalizationPlus\scripts\gamesub\python\gamesub"
-$TargetGamesub = Join-Path $PSScriptRoot "GameSub\app\gamesub"
+$TargetGamesub = Join-Path $ProjectRoot "GameSub\app\gamesub"
 
 if (-not (Test-Path $RepoGamesub)) {
     throw "Source repo not found: $RepoGamesub"

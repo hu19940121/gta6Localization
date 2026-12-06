@@ -312,7 +312,25 @@ if FONTS_DIR.is_dir():
 
 @app.get("/")
 async def index() -> FileResponse:
-    return FileResponse(STATIC_DIR / "index.html")
+    return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-store"})
+
+
+@app.get("/static/hud.css")
+async def static_css() -> FileResponse:
+    return FileResponse(
+        STATIC_DIR / "hud.css",
+        media_type="text/css; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+@app.get("/static/app.js")
+async def static_js() -> FileResponse:
+    return FileResponse(
+        STATIC_DIR / "app.js",
+        media_type="application/javascript; charset=utf-8",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @app.get("/api/devices")
