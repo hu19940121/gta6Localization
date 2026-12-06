@@ -15,7 +15,7 @@ import time
 from typing import Any, Callable
 
 from .audio import PcmFormat, qpc_clock_us
-from .config import GAMESUB_DIR
+from .config import CONFIG_DIR, GAMESUB_DIR, SRC_DIR
 
 
 class FrameType(IntEnum):
@@ -94,19 +94,30 @@ class GameSubWorkerBridge:
                 pass
 
     def _resolve_launch(self) -> tuple[Path, list[str]]:
-        python_exe = self.gamesub_dir / "runtime" / "python.exe"
-        if not python_exe.is_file():
-            raise FileNotFoundError(f"缺少随包运行环境: {python_exe}")
+        bundled_python = self.gamesub_dir / "runtime" / "python.exe"
+        python_exe = bundled_python if bundled_python.is_file() else Path(sys.executable)
 
         manifest = self.gamesub_dir / "resources.json"
+        if not manifest.is_file() and self.gamesub_dir.is_dir() and (CONFIG_DIR / "resources.json").is_file():
+            try:
+                manifest.write_bytes((CONFIG_DIR / "resources.json").read_bytes())
+            except OSError:
+                pass
+
+        # Prefer repo-tracked src/gamesub even when embedded python312._pth ignores PYTHONPATH.
+        has_repo_gamesub = (SRC_DIR / "gamesub" / "__main__.py").is_file()
+        bootstrap = (
+            "import sys; sys.path.insert(0, sys.argv[1]); "
+            "from gamesub.__main__ import main; raise SystemExit(main(sys.argv[2:]))"
+        )
+        base_cmd = (
+            [str(python_exe), "-X", "utf8", "-u", "-c", bootstrap, str(SRC_DIR)]
+            if has_repo_gamesub
+            else [str(python_exe), "-X", "utf8", "-u", "-m", "gamesub"]
+        )
+
         if manifest.is_file():
-            args = [
-                str(python_exe),
-                "-X",
-                "utf8",
-                "-u",
-                "-m",
-                "gamesub",
+            args = base_cmd + [
                 "--resources",
                 str(manifest),
                 "--language",
@@ -123,17 +134,13 @@ class GameSubWorkerBridge:
         )
         db = next((self.gamesub_dir / name for name in candidates if (self.gamesub_dir / name).is_file()), None)
         cfg = self.gamesub_dir / "engine.json"
+        if not cfg.is_file():
+            cfg = CONFIG_DIR / "engine.json"
         if db is None or not cfg.is_file():
             raise FileNotFoundError(
-                "缺少 GameSub/resources.json（如刚解压完整包，请先执行首次资源准备）"
+                "缺少 GameSub/resources.json 或四库数据库（请将 GameSub 运行库与四库放入 GameSub/ 目录）"
             )
-        args = [
-            str(python_exe),
-            "-X",
-            "utf8",
-            "-u",
-            "-m",
-            "gamesub",
+        args = base_cmd + [
             "--db",
             str(db),
             "--config",
@@ -175,6 +182,19 @@ class GameSubWorkerBridge:
             env["OMP_NUM_THREADS"] = "1"
             env["GAMESUB_OBS_PORT"] = "0"  # Handled by our FastAPI Web HUD
             env["GAMESUB_POLICE_FAST_SCAN"] = "1" if self.police_fast_scan else "0"
+            for env_key, dll_name in (
+                ("GAMESUB_COMPAT_LIBRARY", "gamesub_compat.dll"),
+                ("GAMESUB_STREAM_NATIVE_DLL", "gs_stream_native.dll"),
+            ):
+                if env_key not in env:
+                    for candidate in (
+                        self.gamesub_dir / "app" / "gamesub" / dll_name,
+                        self.gamesub_dir / "native" / dll_name,
+                        self.gamesub_dir / dll_name,
+                    ):
+                        if candidate.is_file():
+                            env[env_key] = str(candidate.resolve())
+                            break
 
             creationflags = 0
             if sys.platform == "win32":

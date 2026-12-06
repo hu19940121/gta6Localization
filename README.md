@@ -97,15 +97,18 @@ $env:GTA6_LOC_PORT="19000"
 
 ```text
 gta6Localization\
-├─ src\gta6_loc\                 # 后端与前端源码
-│  ├─ config.py                  # 配置定义与 user_settings.json 持久化
-│  ├─ audio.py                   # Windows WASAPI 回环/输入多声道 float32 采集
-│  ├─ worker.py                  # VASR v2 协议子进程桥接（对接 GameSub veyra-worker）
-│  ├─ server.py                  # FastAPI + WebSocket 实时广播 + 字体与静态资源托管
-│  └─ static\
-│     ├─ index.html              # HUD 页面结构
-│     ├─ hud.css                 # 游戏风响应式样式（双布局警频 + 歌词 + 主字幕）
-│     └─ app.js                  # WebSocket 渲染、警情归并与交互控制逻辑
+├─ src\
+│  ├─ gta6_loc\                  # Web HUD 后端与前端源码
+│  │  ├─ config.py               # 配置定义与 user_settings.json 持久化
+│  │  ├─ audio.py                # Windows WASAPI 回环/输入多声道 float32 采集
+│  │  ├─ worker.py               # VASR v2 协议子进程桥接（加载 src/gamesub 与原生 DLL）
+│  │  ├─ server.py               # FastAPI + WebSocket 实时广播 + 字体与静态资源托管
+│  │  └─ static\
+│  │     ├─ index.html           # HUD 页面结构
+│  │     ├─ hud.css              # 游戏风响应式样式（双布局警频 + 歌词 + 主字幕）
+│  │     └─ app.js               # WebSocket 渲染、警情归并与交互控制逻辑
+│  └─ gamesub\                   # 上游 GameSub 核心音频指纹识别引擎源码（GPL-3.0）
+├─ config\                       # 标准四库 resources.json / engine.json 配置模板
 ├─ android-hud\                  # 小米/Android TV 透明悬浮窗空壳 App 源码与构建脚本
 ├─ scripts\
 │  ├─ sync-gamesub.ps1           # 从 Veyra-LocalizationPlus 源码仓一键同步最新 gamesub 模块

@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
+SRC_DIR = Path(__file__).resolve().parents[1]
+CONFIG_DIR = PROJECT_ROOT / "config"
 GAMESUB_DIR = PROJECT_ROOT / "GameSub"
 SETTINGS_PATH = PROJECT_ROOT / "user_settings.json"
 
