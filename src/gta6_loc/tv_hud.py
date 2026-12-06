@@ -94,9 +94,10 @@ def control_tv_hud(action: str, tv_ip: str, port: int) -> dict[str, Any]:
 
     if action == "stop":
         c, o = _run_adb(adb, ["-s", target, "shell", "am", "stopservice", "-n", SERVICE])
-        if c != 0:
-            return {"ok": False, "running": None, "message": f"关闭悬浮窗失败：{o}"}
-        return {"ok": True, "running": False, "message": "已关闭显示器悬浮窗"}
+        low = o.lower()
+        if c == 0 or "service stopped" in low or "was not running" in low:
+            return {"ok": True, "running": False, "message": "已关闭显示器悬浮窗"}
+        return {"ok": False, "running": None, "message": f"关闭悬浮窗失败：{o}"}
 
     if action == "status":
         c, o = _run_adb(adb, ["-s", target, "shell", "dumpsys", "activity", "services", PACKAGE])
