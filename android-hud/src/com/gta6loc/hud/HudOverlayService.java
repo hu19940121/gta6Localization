@@ -9,6 +9,7 @@ import android.content.SharedPreferences;
 import android.content.pm.ServiceInfo;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Handler;
 import android.os.IBinder;
@@ -25,35 +26,59 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.FrameLayout;
 
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.InetAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
+import java.nio.charset.StandardCharsets;
+
 public class HudOverlayService extends Service {
     private static final String TAG = "Gta6HudOverlay";
+    public static final String VERSION = "1.1.0";
     public static final String PREFS = "gta6_hud_prefs";
     public static final String KEY_URL = "hud_url";
+    public static final String KEY_AUTO_START = "auto_start";
     public static final String DEFAULT_URL = "http://192.168.1.100:18765/?theme=transparent";
     public static final String ACTION_RELOAD = "com.gta6loc.hud.ACTION_RELOAD";
+    public static final String ACTION_HIDE = "com.gta6loc.hud.ACTION_HIDE";
     public static final String ACTION_STOP = "com.gta6loc.hud.ACTION_STOP";
+    public static final String EXTRA_DELAY_MS = "delay_ms";
+    public static final int CONTROL_PORT = 18766;
+
     private static final String CHANNEL_ID = "gta6_hud_overlay";
     private static final int NOTIFY_ID = 1001;
 
-    private static volatile boolean running = false;
+    private static volatile boolean serviceRunning = false;
+    private static volatile boolean overlayVisible = false;
     private static volatile String activeUrl = DEFAULT_URL;
 
     private WindowManager windowManager;
     private FrameLayout rootView;
     private WebView webView;
+    private ServerSocket controlServer;
+    private Thread controlThread;
+    private volatile boolean stopping = false;
+
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable retryLoad = new Runnable() {
         @Override
         public void run() {
-            if (running && webView != null && activeUrl != null) {
+            if (!stopping && overlayVisible && webView != null && activeUrl != null) {
                 Log.i(TAG, "Retrying HUD URL: " + activeUrl);
                 webView.loadUrl(activeUrl);
             }
         }
     };
+    private Runnable pendingAttach;
 
     public static boolean isRunning() {
-        return running;
+        return overlayVisible;
+    }
+
+    public static boolean isServiceAlive() {
+        return serviceRunning;
     }
 
     public static String getActiveUrl() {
@@ -68,8 +93,11 @@ public class HudOverlayService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        stopping = false;
+        serviceRunning = true;
         startAsForeground();
         windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+        startControlServer();
     }
 
     private void startAsForeground() {
@@ -84,8 +112,8 @@ public class HudOverlayService extends Service {
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
         Notification notification = nb
-                .setContentTitle("GTA6 字幕 HUD 运行中")
-                .setContentText("透明悬浮层已覆盖在屏幕上")
+                .setContentTitle("GTA6 字幕 HUD 服务运行中")
+                .setContentText("免 ADB 局域网遥控端口 " + CONTROL_PORT)
                 .setSmallIcon(R.drawable.ic_hud)
                 .setOngoing(true)
                 .build();
@@ -98,9 +126,15 @@ public class HudOverlayService extends Service {
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        if (intent != null && ACTION_STOP.equals(intent.getAction())) {
+        String action = intent != null ? intent.getAction() : null;
+        if (ACTION_STOP.equals(action)) {
             stopSelf();
             return START_NOT_STICKY;
+        }
+        if (ACTION_HIDE.equals(action)) {
+            cancelPendingAttach();
+            detachOverlay();
+            return START_STICKY;
         }
 
         if (!Settings.canDrawOverlays(this)) {
@@ -113,24 +147,67 @@ public class HudOverlayService extends Service {
         String url = sp.getString(KEY_URL, DEFAULT_URL);
         if (intent != null) {
             String extraUrl = intent.getStringExtra("url");
-            if (extraUrl != null && !extraUrl.trim().isEmpty()) {
+            if (isValidHttpUrl(extraUrl)) {
                 url = extraUrl.trim();
+                saveDefaultIfLive(url);
             }
         }
         activeUrl = url;
 
+        long delayMs = intent != null ? Math.max(0L, Math.min(15000L, intent.getLongExtra(EXTRA_DELAY_MS, 0L))) : 0L;
+        if (delayMs > 0L) {
+            // Detach first so leaving MainActivity to Xiaomi tvhome sees 0 system windows.
+            cancelPendingAttach();
+            detachOverlay();
+            final String targetUrl = activeUrl;
+            pendingAttach = () -> {
+                pendingAttach = null;
+                if (!stopping) {
+                    attachAndLoad(targetUrl, false);
+                }
+            };
+            handler.postDelayed(pendingAttach, delayMs);
+            Log.i(TAG, "Scheduled delayed HUD attach in " + delayMs + " ms for " + targetUrl);
+            return START_STICKY;
+        }
+
+        boolean reloadOnly = ACTION_RELOAD.equals(action);
+        attachAndLoad(activeUrl, reloadOnly);
+        return START_STICKY;
+    }
+
+    private void saveDefaultIfLive(String url) {
+        if (url != null && !url.contains("demo=1")) {
+            getSharedPreferences(PREFS, MODE_PRIVATE).edit().putString(KEY_URL, url).apply();
+        }
+    }
+
+    private void cancelPendingAttach() {
+        if (pendingAttach != null) {
+            handler.removeCallbacks(pendingAttach);
+            pendingAttach = null;
+        }
+    }
+
+    private void attachAndLoad(String url, boolean reloadOnly) {
+        cancelPendingAttach();
+        if (!Settings.canDrawOverlays(this)) {
+            Log.e(TAG, "Missing SYSTEM_ALERT_WINDOW when attaching overlay.");
+            return;
+        }
+        boolean newlyAttached = (rootView == null);
         ensureOverlayAttached();
         handler.removeCallbacks(retryLoad);
         if (webView != null) {
-            if (intent != null && ACTION_RELOAD.equals(intent.getAction())) {
+            if (reloadOnly && !newlyAttached) {
+                Log.i(TAG, "Reloading HUD WebView");
                 webView.reload();
             } else {
-                Log.i(TAG, "Loading HUD URL: " + activeUrl);
-                webView.loadUrl(activeUrl);
+                Log.i(TAG, "Loading HUD URL: " + url);
+                webView.loadUrl(url);
             }
         }
-        running = true;
-        return START_STICKY;
+        overlayVisible = true;
     }
 
     private void ensureOverlayAttached() {
@@ -172,7 +249,7 @@ public class HudOverlayService extends Service {
                     view.loadDataWithBaseURL(null, "<html><body style='background:transparent'></body></html>",
                             "text/html", "utf-8", null);
                     handler.removeCallbacks(retryLoad);
-                    handler.postDelayed(retryLoad, 3000);
+                    handler.postDelayed(retryLoad, 3500);
                 }
             }
         });
@@ -200,9 +277,8 @@ public class HudOverlayService extends Service {
         Log.i(TAG, "Attached transparent TYPE_APPLICATION_OVERLAY HUD.");
     }
 
-    @Override
-    public void onDestroy() {
-        running = false;
+    private void detachOverlay() {
+        overlayVisible = false;
         handler.removeCallbacks(retryLoad);
         if (webView != null) {
             try {
@@ -218,6 +294,145 @@ public class HudOverlayService extends Service {
             } catch (Throwable ignored) {}
             rootView = null;
         }
+        Log.i(TAG, "Detached HUD overlay (service stays alive for LAN control).");
+    }
+
+    private void startControlServer() {
+        if (controlThread != null) {
+            return;
+        }
+        controlThread = new Thread(() -> {
+            try {
+                ServerSocket ss = new ServerSocket();
+                ss.setReuseAddress(true);
+                ss.bind(new java.net.InetSocketAddress(CONTROL_PORT));
+                controlServer = ss;
+                Log.i(TAG, "LAN HTTP control server listening on port " + CONTROL_PORT);
+                while (!stopping && !ss.isClosed()) {
+                    try (Socket client = ss.accept()) {
+                        client.setSoTimeout(3000);
+                        handleHttpClient(client);
+                    } catch (Throwable t) {
+                        if (!stopping) {
+                            Log.w(TAG, "Control client error: " + t.getMessage());
+                        }
+                    }
+                }
+            } catch (Throwable t) {
+                Log.e(TAG, "Failed to bind LAN HTTP control port " + CONTROL_PORT + ": " + t.getMessage());
+            }
+        }, "HudLanControl");
+        controlThread.setDaemon(true);
+        controlThread.start();
+    }
+
+    private void handleHttpClient(Socket client) throws Exception {
+        InetAddress addr = client.getInetAddress();
+        if (addr == null || !(addr.isLoopbackAddress() || addr.isSiteLocalAddress() || addr.isLinkLocalAddress())) {
+            writeJson(client, 403, "{\"ok\":false,\"message\":\"forbidden\"}");
+            return;
+        }
+        BufferedReader reader = new BufferedReader(new InputStreamReader(client.getInputStream(), StandardCharsets.UTF_8));
+        String requestLine = reader.readLine();
+        if (requestLine == null || requestLine.isEmpty()) {
+            return;
+        }
+        String[] parts = requestLine.split(" ");
+        if (parts.length < 2) {
+            writeJson(client, 400, "{\"ok\":false,\"message\":\"bad request\"}");
+            return;
+        }
+        Uri uri = Uri.parse("http://localhost" + parts[1]);
+        String path = uri.getPath() == null ? "/" : uri.getPath();
+
+        if ("/status".equals(path) || "/".equals(path)) {
+            writeJson(client, 200, statusJson(true, overlayVisible, activeUrl));
+            return;
+        }
+        if ("/start".equals(path)) {
+            String rawUrl = uri.getQueryParameter("url");
+            String nextUrl = activeUrl;
+            if (rawUrl != null && !rawUrl.trim().isEmpty()) {
+                String decoded = rawUrl.trim();
+                if (!isValidHttpUrl(decoded)) {
+                    writeJson(client, 400, "{\"ok\":false,\"message\":\"invalid url\"}");
+                    return;
+                }
+                nextUrl = decoded;
+                saveDefaultIfLive(nextUrl);
+            }
+            activeUrl = nextUrl;
+            final String loadTarget = nextUrl;
+            handler.post(() -> attachAndLoad(loadTarget, false));
+            writeJson(client, 200, statusJson(true, true, loadTarget));
+            return;
+        }
+        if ("/reload".equals(path)) {
+            final String loadTarget = activeUrl;
+            handler.post(() -> attachAndLoad(loadTarget, true));
+            writeJson(client, 200, statusJson(true, true, loadTarget));
+            return;
+        }
+        if ("/hide".equals(path)) {
+            handler.post(() -> {
+                cancelPendingAttach();
+                detachOverlay();
+            });
+            writeJson(client, 200, statusJson(true, false, activeUrl));
+            return;
+        }
+        if ("/stop".equals(path)) {
+            writeJson(client, 200, statusJson(true, false, activeUrl));
+            handler.post(this::stopSelf);
+            return;
+        }
+        writeJson(client, 404, "{\"ok\":false,\"message\":\"not found\"}");
+    }
+
+    private static boolean isValidHttpUrl(String url) {
+        if (url == null) return false;
+        String u = url.trim().toLowerCase();
+        return u.startsWith("http://") || u.startsWith("https://");
+    }
+
+    private static String escapeJson(String s) {
+        if (s == null) return "";
+        return s.replace("\\", "\\\\").replace("\"", "\\\"").replace("\r", "").replace("\n", "");
+    }
+
+    private static String statusJson(boolean ok, boolean visible, String url) {
+        return "{\"ok\":" + ok
+                + ",\"service\":true"
+                + ",\"running\":" + visible
+                + ",\"version\":\"" + VERSION + "\""
+                + ",\"url\":\"" + escapeJson(url) + "\"}";
+    }
+
+    private static void writeJson(Socket client, int code, String body) throws Exception {
+        byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
+        String header = "HTTP/1.1 " + code + " OK\r\n"
+                + "Content-Type: application/json; charset=utf-8\r\n"
+                + "Content-Length: " + bytes.length + "\r\n"
+                + "Connection: close\r\n\r\n";
+        OutputStream out = client.getOutputStream();
+        out.write(header.getBytes(StandardCharsets.US_ASCII));
+        out.write(bytes);
+        out.flush();
+    }
+
+    @Override
+    public void onDestroy() {
+        stopping = true;
+        serviceRunning = false;
+        cancelPendingAttach();
+        if (controlServer != null) {
+            try {
+                controlServer.close();
+            } catch (Throwable ignored) {}
+            controlServer = null;
+        }
+        controlThread = null;
+        detachOverlay();
         super.onDestroy();
     }
 }

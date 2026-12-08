@@ -13,7 +13,6 @@ import android.provider.Settings;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
-import android.view.View;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -21,6 +20,8 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 public class MainActivity extends Activity {
+    private static final long SAFE_ATTACH_DELAY_MS = 5000L;
+
     private EditText urlInput;
     private TextView statusText;
 
@@ -49,7 +50,7 @@ public class MainActivity extends Activity {
         card.setPadding(cPad, cPad, cPad, cPad);
 
         TextView title = new TextView(this);
-        title.setText("GTA 6 离线字幕 HUD");
+        title.setText("GTA 6 离线字幕 HUD · v" + HudOverlayService.VERSION);
         title.setTextColor(Color.WHITE);
         title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 24);
         card.addView(title);
@@ -64,7 +65,7 @@ public class MainActivity extends Activity {
         card.addView(statusText, stLp);
 
         TextView lbl = new TextView(this);
-        lbl.setText("电脑 HUD 服务地址 (默认透明叠层模式)：");
+        lbl.setText("电脑 HUD 服务地址 (默认透明叠层 · 已开启开机自启与 Wi-Fi 免 ADB 遥控)：");
         lbl.setTextColor(Color.parseColor("#8FA0BC"));
         lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         card.addView(lbl);
@@ -88,10 +89,10 @@ public class MainActivity extends Activity {
         card.addView(urlInput, inLp);
 
         LinearLayout row1 = makeRow();
-        Button btnStart = makeButton("开启 / 更新悬浮窗", "#D95D98", "#F38DBD");
-        btnStart.setOnClickListener(v -> launchOverlay(currentUrl(), false));
-        Button btnDemo = makeButton("开启演示预览", "#2B5E8A", "#56A8EE");
-        btnDemo.setOnClickListener(v -> launchOverlay(withDemo(currentUrl()), false));
+        Button btnStart = makeButton("开启悬浮窗 (5秒后自动挂起)", "#D95D98", "#F38DBD");
+        btnStart.setOnClickListener(v -> launchOverlayDelayed(currentUrl(), false));
+        Button btnDemo = makeButton("开启演示预览 (5秒后挂起)", "#2B5E8A", "#56A8EE");
+        btnDemo.setOnClickListener(v -> launchOverlayDelayed(withDemo(currentUrl()), false));
         row1.addView(btnStart, weightLp(0, dp(10)));
         row1.addView(btnDemo, weightLp(dp(10), 0));
         card.addView(row1);
@@ -100,19 +101,29 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams r2Lp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);
         r2Lp.topMargin = dp(12);
-        Button btnStop = makeButton("关闭悬浮窗", "#3A232B", "#D95B6E");
+        Button btnHide = makeButton("隐藏字幕 (保留免ADB遥控)", "#2E3548", "#8EA4C8");
+        btnHide.setOnClickListener(v -> {
+            Intent svc = new Intent(this, HudOverlayService.class);
+            svc.setAction(HudOverlayService.ACTION_HIDE);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startForegroundService(svc);
+            } else {
+                startService(svc);
+            }
+            refreshStatus();
+            Toast.makeText(this, "已隐藏字幕，电脑网页仍可直接 Wi-Fi 遥控开启", Toast.LENGTH_SHORT).show();
+        });
+        Button btnStop = makeButton("彻底退出服务", "#3A232B", "#D95B6E");
         btnStop.setOnClickListener(v -> {
             stopService(new Intent(this, HudOverlayService.class));
             refreshStatus();
-            Toast.makeText(this, "已关闭 HUD 悬浮窗", Toast.LENGTH_SHORT).show();
+            Toast.makeText(this, "已彻底退出 HUD 服务", Toast.LENGTH_SHORT).show();
         });
-        Button btnBack = makeButton("隐藏页面 / 返回信号源", "#232B3A", "#7A8CA8");
-        btnBack.setOnClickListener(v -> moveTaskToBack(true));
-        row2.addView(btnStop, weightLp(0, dp(10)));
-        row2.addView(btnBack, weightLp(dp(10), 0));
+        row2.addView(btnHide, weightLp(0, dp(10)));
+        row2.addView(btnStop, weightLp(dp(10), 0));
         card.addView(row2, r2Lp);
 
-        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(dp(640), LinearLayout.LayoutParams.WRAP_CONTENT);
+        LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(dp(680), LinearLayout.LayoutParams.WRAP_CONTENT);
         root.addView(card, cardLp);
         setContentView(root);
         btnStart.requestFocus();
@@ -134,7 +145,7 @@ public class MainActivity extends Activity {
         return url + (url.contains("?") ? "&demo=1" : "?demo=1");
     }
 
-    private void launchOverlay(String targetUrl, boolean saveAsDefault) {
+    private void launchOverlayDelayed(String targetUrl, boolean saveAsDefault) {
         if (!Settings.canDrawOverlays(this)) {
             Toast.makeText(this, "请先授予悬浮窗权限", Toast.LENGTH_LONG).show();
             try {
@@ -146,23 +157,29 @@ public class MainActivity extends Activity {
         }
         String baseUrl = currentUrl();
         getSharedPreferences(HudOverlayService.PREFS, MODE_PRIVATE)
-                .edit().putString(HudOverlayService.KEY_URL, saveAsDefault ? targetUrl : baseUrl).apply();
+                .edit()
+                .putString(HudOverlayService.KEY_URL, saveAsDefault ? targetUrl : baseUrl)
+                .putBoolean(HudOverlayService.KEY_AUTO_START, true)
+                .apply();
         Intent svc = new Intent(this, HudOverlayService.class);
         svc.putExtra("url", targetUrl);
+        svc.putExtra(HudOverlayService.EXTRA_DELAY_MS, SAFE_ATTACH_DELAY_MS);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             startForegroundService(svc);
         } else {
             startService(svc);
         }
-        refreshStatus();
-        Toast.makeText(this, "HUD 悬浮窗已启动，请切回 HDMI 信号源", Toast.LENGTH_SHORT).show();
+        Toast.makeText(this, "已预约 5 秒后挂起字幕，正在自动返回桌面（可立刻切到 HDMI）", Toast.LENGTH_LONG).show();
+        finish();
     }
 
     private void refreshStatus() {
         boolean perm = Settings.canDrawOverlays(this);
-        boolean run = HudOverlayService.isRunning();
-        statusText.setText("权限：" + (perm ? "已授予悬浮窗权限" : "未授权（需授权）")
-                + "   ·   状态：" + (run ? "悬浮窗运行中" : "未运行"));
+        boolean visible = HudOverlayService.isRunning();
+        boolean alive = HudOverlayService.isServiceAlive();
+        String stateLabel = visible ? "悬浮窗显示中" : (alive ? "后台待命中 (Wi-Fi:" + HudOverlayService.CONTROL_PORT + ")" : "未运行");
+        statusText.setText("权限：" + (perm ? "已授予悬浮窗" : "未授权")
+                + "   ·   状态：" + stateLabel);
     }
 
     private LinearLayout makeRow() {
