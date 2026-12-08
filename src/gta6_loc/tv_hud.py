@@ -138,12 +138,13 @@ def control_tv_hud(action: str, tv_ip: str, port: int) -> dict[str, Any]:
 
     target = ip if ":" in ip else f"{ip}:5555"
     code, out = _run_adb(adb, ["connect", target], timeout=5.0)
-    if code != 0 or "unable to connect" in out.lower() or "failed to authenticate" in out.lower():
-        if "authenticate" in out.lower():
+    low_out = out.lower()
+    if code != 0 or ("connected to" not in low_out):
+        if "authenticate" in low_out:
             hint = "请在显示器屏幕弹窗上勾选允许 ADB 调试"
         else:
-            hint = "免 ADB 服务尚未启动且 ADB 调试未开；用遥控器打开显示器「GTA6 字幕」点开启(5秒后挂起)即可免 ADB 使用"
-        return {"ok": False, "running": False, "message": f"连接 {host} 失败：{hint}"}
+            hint = "显示器后台服务已停止且未开 ADB；请先用遥控器打开显示器「GTA6 字幕」点一下「开启悬浮窗(5秒后挂起)」，启动后手机和电脑即可免 ADB 遥控"
+        return {"ok": False, "running": False, "message": f"无法唤醒 {host}：{hint}"}
 
     if action == "start":
         c, o = _run_adb(adb, ["-s", target, "shell", "am", "start-foreground-service", "-n", SERVICE, "--es", "url", f"'{live_url}'"])
