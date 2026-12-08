@@ -780,11 +780,11 @@ function renderTvHudStatus(info) {
 }
 
 async function callTvHud(action, silent) {
-  const btns = ["btn-tv-start", "btn-tv-demo", "btn-tv-reload", "btn-tv-stop"].map((id) => $(id)).filter(Boolean);
+  const btns = ["btn-tv-start", "btn-tv-demo", "btn-tv-reload", "btn-tv-stop", "btn-tv-kill"].map((id) => $(id)).filter(Boolean);
   const tvIp = ($("inp-tv-ip")?.value || state.settings.tv_ip || "").trim();
   if (!silent) {
     btns.forEach((b) => { b.disabled = true; });
-    renderTvHudStatus({ message: "正在通过无线 ADB 连接显示器…" });
+    renderTvHudStatus({ message: "正在发送指令到显示器…" });
   }
   try {
     const res = await fetch("/api/tv-hud", {
@@ -805,6 +805,7 @@ $("btn-tv-start").onclick = () => callTvHud("start", false);
 $("btn-tv-demo").onclick = () => callTvHud("demo", false);
 $("btn-tv-reload").onclick = () => callTvHud("reload", false);
 $("btn-tv-stop").onclick = () => callTvHud("stop", false);
+$("btn-tv-kill").onclick = () => callTvHud("kill", false);
 $("inp-tv-ip").onchange = (e) => patchSettings({ tv_ip: e.target.value.trim() });
 
 $("btn-reset-stream").onclick = async () => {

@@ -57,6 +57,8 @@ def _try_http_control(host: str, action: str, live_url: str, demo_url: str) -> d
         endpoint = f"{base}/reload"
     elif action == "stop":
         endpoint = f"{base}/hide"
+    elif action == "kill":
+        endpoint = f"{base}/stop"
     elif action == "status":
         endpoint = f"{base}/status"
     else:
@@ -82,6 +84,8 @@ def _try_http_control(host: str, action: str, live_url: str, demo_url: str) -> d
         return {"ok": True, "running": True, "via": "http", "message": "已刷新显示器 HUD 页面（免 ADB 局域网直连）"}
     if action == "stop":
         return {"ok": True, "running": False, "via": "http", "message": "已隐藏显示器悬浮窗（后台保持免 ADB 待命）"}
+    if action == "kill":
+        return {"ok": True, "running": False, "via": "http", "message": "已彻底退出显示器后台服务（下次需在显示器重新点开 App 启动）"}
     if action == "status":
         msg = "显示器悬浮窗运行中（免 ADB 直连）" if visible else "显示器后台待命中（免 ADB 直连，点开启立即显示）"
         return {"ok": True, "running": visible, "via": "http", "message": msg}
@@ -159,9 +163,12 @@ def control_tv_hud(action: str, tv_ip: str, port: int) -> dict[str, Any]:
             return {"ok": False, "running": None, "message": f"刷新悬浮窗失败：{o}"}
         return {"ok": True, "running": True, "via": "adb", "message": "已刷新显示器 HUD 页面"}
 
-    if action == "stop":
+    if action in ("stop", "kill"):
         c, o = _run_adb(adb, ["-s", target, "shell", "am", "stopservice", "-n", SERVICE])
         low = o.lower()
+        if action == "kill":
+            _run_adb(adb, ["-s", target, "shell", "am", "force-stop", PACKAGE])
+            return {"ok": True, "running": False, "via": "adb", "message": "已通过 ADB 彻底退出显示器后台服务"}
         if c == 0 or "service stopped" in low or "was not running" in low:
             return {"ok": True, "running": False, "via": "adb", "message": "已关闭显示器悬浮窗"}
         return {"ok": False, "running": None, "message": f"关闭悬浮窗失败：{o}"}
