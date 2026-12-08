@@ -27,6 +27,7 @@ const SVG_ICONS = {
   car: `<svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9.5V7.2L4.2 4.4H9.8L12 7.2V9.5Z"/><circle cx="4.3" cy="10.6" r="1.25" fill="currentColor" stroke="none"/><circle cx="9.7" cy="10.6" r="1.25" fill="currentColor" stroke="none"/></svg>`,
   foot: `<svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><circle cx="7" cy="3.2" r="1.7" fill="currentColor" stroke="none"/><path d="M7 5.4L6.2 9.5L4.2 12.6M6.5 9.2L9.5 12.6M4.5 7.2L9.5 7.6"/></svg>`,
   boat: `<svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M2 9.5H12L10.4 12H3.6Z"/><path d="M5 9.5L6.5 5.5L9.5 9.5"/></svg>`,
+  aircraft: `<svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M7 1.3L8.1 5.1L12.3 8.5L8.1 7.5L7.9 10.4L9.2 12L7 11.4L4.8 12L6.1 10.4L5.9 7.5L1.7 8.5L5.9 5.1Z"/></svg>`,
   pin: `<svg viewBox="0 0 14 14" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.35" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 5.5A3.3 3.3 0 1 0 3.7 5.5L7 12.2Z"/><circle cx="7" cy="5.5" r="1.15" fill="currentColor" stroke="none"/></svg>`,
   dispatcher: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A4 4 0 0 1 10 5.5"/><rect x="1.3" y="5.5" width="1.6" height="3.4"/><rect x="9.1" y="5.5" width="1.6" height="3.4"/><path d="M9.5 9L7.5 10.6H5.5"/></svg>`,
   officer: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="6" height="6"/><path d="M4 4.5V1.5M5 6.6H7"/><rect x="5" y="8.4" width="2" height="1" fill="currentColor" stroke="none"/></svg>`,
@@ -34,44 +35,68 @@ const SVG_ICONS = {
   radioWave: `<svg viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="6" width="1.5" height="5" rx=".5"/><rect x="5" y="1.5" width="1.5" height="9.5" rx=".5"/><rect x="8" y="4" width="1.5" height="7" rx=".5"/></svg>`
 };
 
-function supportPhase(stage) {
-  switch (String(stage || "")) {
+const SUPPORT_UNITS = new Set(["空中单位", "特警", "战术单位", "国安局", "军方", "坦克", "路障", "警犬", "水上单位", "海岸警卫队"]);
+function visibleSupportUnit(item) {
+  return !!(item && SUPPORT_UNITS.has(item.unit));
+}
+function supportPhase(stage, unit, direction) {
+  const s = String(stage || "");
+  if (direction === "outbound" && s !== "withdrawn" && s !== "unavailable") return "outbound_order";
+  if (unit === "路障" && (s === "deploying" || s === "on_scene")) return "on_scene";
+  switch (s) {
     case "requested": case "ordered": case "authorized": case "dispatched": case "expected": return "pending";
     case "en_route": case "arriving": return "incoming";
     case "withdrawing": case "returning": return "leaving";
     case "refueling": case "unavailable": return "unavailable";
-    default: return String(stage || "");
+    default: return s;
   }
 }
-function stageGlyph(stage) {
-  switch (supportPhase(stage)) {
+function stageGlyph(item) {
+  switch (supportPhase(item.stage, item.unit, item.direction)) {
     case "pending": return "◷";
     case "incoming": return "→";
     case "on_scene": return "▲";
-    case "leaving": case "withdrawn": return "↶";
-    case "unavailable": return "⊘";
+    case "leaving": case "outbound_order": return "↶";
+    case "withdrawn": case "unavailable": return "⊘";
     case "deploying": return "»";
     default: return "·";
   }
 }
 function stageLabel(item) {
   const unit = item.unit || "支援";
-  const phase = supportPhase(item.stage);
+  if (item.additional === true && item.noticeOnly === true) return "请求追加" + unit;
+  const phase = supportPhase(item.stage, unit, item.direction);
   if (unit === "路障") {
     if (phase === "pending") return "路障待部署";
-    if (phase === "on_scene") return String(item.label || "路障已设置");
+    if (phase === "on_scene") return "路障已设置";
   }
   switch (phase) {
+    case "outbound_order":
+    case "leaving": return unit + (unit === "空中单位" ? "返航中" : "撤离中");
     case "pending": return "等待" + unit;
     case "incoming": return unit + "在途";
     case "on_scene": return unit + "已到场";
-    case "leaving": return unit + "撤离中";
     case "withdrawn": return unit + "已撤离";
     case "unavailable": return unit + "不可用";
     case "deploying": return unit + "部署中";
-    case "reported": return unit + "通报";
+    case "reported": return "";
     default: return String(item.label || unit);
   }
+}
+function isAirborne(fact) {
+  return !!(fact && (fact.mode === "airborne" || fact.reportedMode === "airborne"));
+}
+function inputPeople(status) {
+  if (!status) return [];
+  const people = Array.isArray(status.appearances) ? status.appearances.slice() : [];
+  if (people.length < 2 && status.appearance && !people.some((p) => p && p.subjectId === status.appearance.subjectId)) {
+    people.push(status.appearance);
+  }
+  return people;
+}
+function shortSubjectName(name) {
+  const s = String(name || "").trim();
+  return ({ "杰森·杜瓦尔": "杰森", "露西娅·卡米诺斯": "露西娅" })[s] || s;
 }
 function sourceLabel(src) {
   switch (src) {
@@ -294,16 +319,17 @@ function renderAll() {
         }
       }
     };
-    for (const key of ["visual","search","wantedStyle","threat","mobility","displayLocation","location","knownLocation","deploymentLocation","suspects","intelligenceUpdate","lastReport"]) {
+    for (const key of ["visual","search","wantedStyle","action","threat","mobility","displayLocation","location","knownLocation","deploymentLocation","intelligenceUpdate","lastReport"]) {
       scanStamp(pStatus[key]);
     }
-    const rawAppsForStamp = Array.isArray(pStatus.appearances) ? pStatus.appearances : (pStatus.appearance ? [pStatus.appearance] : []);
+    const rawAppsForStamp = inputPeople(pStatus);
     for (const p of rawAppsForStamp) if (p && p.subjectId !== "suspect_c") scanStamp(p);
     for (const p of (pStatus.clothing || [])) {
       if (!p || p.subjectId === "suspect_c") continue;
       for (const pt of Object.values(p.parts || {})) scanStamp(pt);
     }
-    for (const d of (pStatus.deployments || [])) scanStamp(d);
+    for (const d of (pStatus.deployments || [])) if (visibleSupportUnit(d) && d.stage !== "reported") scanStamp(d);
+    for (const d of (pStatus.deploymentPlans || [])) if (visibleSupportUnit(d) && d.stage !== "reported") scanStamp(d);
     const cardIdleExpired = !!(nowS && latestUpdate >= 0 && (nowS - latestUpdate >= STATUS_IDLE_SEC));
     const factEligible = (f) => {
       if (cardIdleExpired) return false;
@@ -315,25 +341,28 @@ function renderAll() {
     const visual = pStatus.visual && pStatus.visual.state && factEligible(pStatus.visual) ? pStatus.visual : null;
     const search = pStatus.search && pStatus.search.state && pStatus.search.state !== "standdown" && factEligible(pStatus.search) ? pStatus.search : null;
     const wantedStyle = pStatus.wantedStyle && factEligible(pStatus.wantedStyle) ? pStatus.wantedStyle : null;
+    const actionObj = pStatus.action && pStatus.action.state && factEligible(pStatus.action) ? pStatus.action : null;
     const vState = visual ? String(visual.state) : "";
     const vAge = visual ? factAgeSec(visual.updatedAt, nowS) : -1;
     const vStale = visual !== null && vAge > 45;
     const isVisConfirmed = !vStale && (vState === "visual" || vState === "regained");
-    const wantedState = wantedStyle?.state || (isVisConfirmed ? "pursuit" : vState === "lost" ? "visual_lost" : (vState === "reported" || vState === "suspected") ? "reported" : "responding");
+    const wantedState = actionObj?.state || wantedStyle?.state || (isVisConfirmed ? "pursuit" : vState === "lost" ? "visual_lost" : (vState === "reported" || vState === "suspected") ? "reported" : "responding");
     const wantedHeat = wantedState === "heat_known" || wantedState === "heat_unknown";
-    const accentColor = wantedHeat ? "#ED2939" : (wantedState === "pursuit" || wantedState === "reported") ? "#FFFFFF" : "#999999";
+    const accentColor = wantedState === "inactive" ? "#7a7f88" : wantedHeat ? "#ED2939" : (wantedState === "pursuit" || wantedState === "reported") ? "#FFFFFF" : "#999999";
 
-    const visLabelMap = { visual: "报告目视", regained: "恢复目视", lost: "失去目视", reported: "接到报案", suspected: "疑似发现" };
+    const visLabelMap = { visual: "目视追捕", regained: "重新目视", lost: "失去目视", reported: "接到报案", suspected: "疑似发现" };
     const visLabel = visLabelMap[vState] || (visual?.detail ? String(visual.detail) : (search ? "搜索通报" : ""));
-    const visHead = vStale && visLabel ? ("末次：" + visLabel) : visLabel;
-    const searchLabel = search ? (search.state === "active" ? "继续搜索" : search.state === "ordered" ? "已下达搜索指令" : (search.label || "")) : "";
+    const searchLabel = search ? (search.state === "active" ? "搜寻中" : search.state === "ordered" ? "已下达搜索指令" : (search.label || "")) : "";
     const mergeSearch = !!(visual && search && search.state === "active" && vState === "lost");
-    const headline = wantedHeat
+    const headline = actionObj?.label
+      ? String(actionObj.label)
+      : wantedHeat
       ? (wantedState === "heat_known" ? "区域警戒 · 特征已知" : "区域警戒 · 特征未知")
-      : ((visHead + (mergeSearch ? " · " + searchLabel : "")) || (wantedState === "reported" ? "接到报案" : "正在响应"));
-    const primaryStamp = wantedStyle && (wantedHeat || !visual) ? wantedStyle.updatedAt : visual ? visual.updatedAt : undefined;
+      : ((visLabel + (mergeSearch ? " · " + searchLabel : "")) || (wantedState === "reported" ? "接到报案" : wantedState === "inactive" ? "各单位撤回" : "正在响应"));
+    const primaryStamp = actionObj ? actionObj.updatedAt : (wantedStyle && (wantedHeat || !visual) ? wantedStyle.updatedAt : visual ? visual.updatedAt : undefined);
     const headAge = fmtAge(primaryStamp, nowS);
-    const headIcon = wantedHeat || vState === "reported" ? SVG_ICONS.reportedDoc(accentColor)
+    const headIcon = wantedState === "inactive" ? SVG_ICONS.respondingDot(accentColor)
+      : (wantedHeat || vState === "reported" || (wantedState === "reported" && !visual)) ? SVG_ICONS.reportedDoc(accentColor)
       : (vState === "visual" || vState === "regained") ? SVG_ICONS.visualEye(accentColor)
       : vState === "lost" ? SVG_ICONS.lostEye(accentColor)
       : SVG_ICONS.respondingDot(accentColor);
@@ -351,9 +380,10 @@ function renderAll() {
     const loc = locCand && factEligible(locCand) ? locCand : null;
     const factRows = [];
     if (mob) {
+      const airborne = isAirborne(mob);
       const mobLabel = mob.mode === "foot" ? "移动" : "载具";
-      const mobGlyph = mob.mode === "foot" ? SVG_ICONS.foot : mob.mode === "boat" ? SVG_ICONS.boat : SVG_ICONS.car;
-      const mobText = mob.description || mob.model || mob.vehicleClass || (mob.mode === "foot" ? "徒步" : "未知车辆");
+      const mobGlyph = airborne ? SVG_ICONS.aircraft : mob.mode === "foot" ? SVG_ICONS.foot : mob.mode === "boat" ? SVG_ICONS.boat : SVG_ICONS.car;
+      const mobText = mob.description || mob.model || mob.vehicleClass || (airborne ? "空中移动" : mob.mode === "foot" ? "徒步" : "未知车辆");
       const ink = factInk(mob.updatedAt, nowS, mob.colorKey);
       factRows.push(`<div class="pc-row"><span class="pc-k">${mobLabel}</span><span class="pc-glyph">${mobGlyph}</span><span class="pc-v" style="color:${ink}">${esc(mobText)}</span><span></span></div>`);
     }
@@ -364,8 +394,8 @@ function renderAll() {
       factRows.push(`<div class="pc-row"><span class="pc-k">${locTitle}</span><span class="pc-glyph">${SVG_ICONS.pin}</span><span class="pc-v" style="color:${ink}">${esc(loc.place)}</span>${srcTag ? `<span class="pc-src-badge">${esc(srcTag)}</span>` : "<span></span>"}</div>`);
     }
 
-    // Appearance + Clothing (aligned with e6bb4039: includes known/identityConfirmed and jason/lucia ranking)
-    const appRaw = Array.isArray(pStatus.appearances) ? pStatus.appearances : (pStatus.appearance ? [pStatus.appearance] : []);
+    // Appearance + Clothing (aligned with cd5995ed: inputPeople, short names, dyeMarked highlight)
+    const appRaw = inputPeople(pStatus);
     const peopleMap = [];
     for (const item of appRaw) {
       if (item && (item.description || item.marking || item.known === true || item.identityConfirmed === true)
@@ -373,6 +403,7 @@ function renderAll() {
         peopleMap.push({ ...item, rows: [] });
       }
     }
+    const namedCount = peopleMap.filter((x) => x.subjectId !== "unattributed").length;
     for (const person of (pStatus.clothing || [])) {
       if (!person || person.subjectId === "suspect_c") continue;
       const parts = person.parts || {};
@@ -383,7 +414,7 @@ function renderAll() {
       const rows = keys.map((k) => parts[k]).filter((pt) => pt && (pt.type || pt.description) && factEligible(pt));
       if (!rows.length) continue;
       const existing = peopleMap.find((p) => p.subjectId === person.subjectId
-        && (person.subjectId !== "unattributed" || (person.reportId && p.reportId === person.reportId)));
+        && (person.subjectId !== "unattributed" || namedCount < 2 || (person.reportId && p.reportId === person.reportId)));
       if (existing) existing.rows = rows;
       else peopleMap.push({ subjectId: person.subjectId, rows });
     }
@@ -392,57 +423,73 @@ function renderAll() {
     const people = peopleMap.slice(0, 2);
 
     const threat = pStatus.threat && pStatus.threat.label && factEligible(pStatus.threat) ? pStatus.threat : null;
-    const suspects = pStatus.suspects && ["identified", "multiple", "split"].includes(pStatus.suspects.state) && factEligible(pStatus.suspects) ? pStatus.suspects : null;
+    const identityInHeader = people.some((p) => p.identityConfirmed === true && !shortSubjectName(p.name));
     let appHtml = "";
-    if (people.length || threat || suspects) {
+    if (people.length || threat) {
       const subjectTitle = (p) => {
-        if (p.identityConfirmed && p.name) return p.name;
+        if (p.identityConfirmed && shortSubjectName(p.name)) return shortSubjectName(p.name);
         if (p.subjectId === "suspect_a") return "嫌犯 A";
         if (p.subjectId === "suspect_b") return "嫌犯 B";
-        return people.length > 1 ? "嫌犯" : "";
+        if (p.subjectId === "suspect_single") return "嫌犯";
+        return people.length > 1 ? "嫌疑人" : "";
       };
       const colsHtml = people.map((p) => {
         const title = subjectTitle(p);
+        const dyeMarked = p.dyeMarked === true || String(p.marking || "").includes("染料");
+        const titleStyle = dyeMarked ? ' style="color:#ff4fd8"' : "";
         const lines = [];
-        if (p.description) lines.push(`<div class="pc-garment" style="color:${factInk(p.updatedAt, nowS, null)}">${esc(p.description)}</div>`);
+        const descText = String(p.description || p.marking || "").trim() || ((p.known === true || p.identityConfirmed === true) && !(p.rows || []).length ? "已知外貌" : "");
+        if (descText) lines.push(`<div class="pc-garment" style="color:${factInk(p.updatedAt, nowS, null)}">${esc(descText)}</div>`);
         for (const g of (p.rows || [])) {
           const gText = g.type || g.description;
           const gInk = factInk(g.updatedAt, nowS, g.colorKey);
           lines.push(`<div class="pc-garment" style="color:${gInk}">${esc(gText)}</div>`);
         }
-        return `<div class="pc-person">${title ? `<div class="pc-person-title">${esc(title)}</div>` : ""}${lines.join("")}</div>`;
+        return `<div class="pc-person">${title ? `<div class="pc-person-title"${titleStyle}>${esc(title)}</div>` : ""}${lines.join("")}</div>`;
       }).join("");
       appHtml = `<div class="pc-app-sec">
         <div class="pc-app-head">
-          <span class="pc-app-title">${suspects?.state === "identified" && !people.length ? esc(suspects.label) : "警方掌握的外观"}</span>
-          ${suspects?.state === "identified" && people.length ? `<span class="pc-id-badge">${esc(suspects.label || "警方已确认身份")}</span>` : ""}
+          <span class="pc-app-title">警方掌握的外观</span>
+          ${identityInHeader ? `<span class="pc-id-badge">警方已确认身份</span>` : ""}
           ${threat ? `<span class="pc-threat ${threat.certainty === "confirmed" ? "confirmed" : ""}">${esc(threat.label)}</span>` : ""}
         </div>
         ${colsHtml ? `<div class="pc-people">${colsHtml}</div>` : ""}
       </div>`;
     }
 
-    // Deployments (auto-retire after 20s unless matching active radio audioId, sorted by phase)
-    const depRanks = { on_scene: 0, incoming: 1, deploying: 1, pending: 2, reported: 3, unavailable: 4, leaving: 5, withdrawn: 6 };
-    const hasCoreFacts = !!(visual || search || wantedStyle || mob || loc || people.length || threat || suspects);
-    const activeDeps = (Array.isArray(pStatus.deployments) ? pStatus.deployments : [])
+    // Deployments (whitelisted support units, 20s auto-retire, includes plans & notices)
+    const depRanks = { on_scene: 0, incoming: 1, deploying: 1, pending: 2, reported: 3, unavailable: 4, outbound_order: 5, leaving: 5, withdrawn: 6 };
+    const hasCoreFacts = !!(visual || search || wantedStyle || actionObj || mob || loc || people.length || threat);
+    const rawDeps = [
+      ...(Array.isArray(pStatus.deployments) ? pStatus.deployments : []),
+      ...(Array.isArray(pStatus.deploymentPlans) ? pStatus.deploymentPlans.map((d) => ({ ...d, noticeOnly: true })) : []),
+      ...(pStatus.deploymentNotice ? [{ ...pStatus.deploymentNotice, noticeOnly: true }] : [])
+    ];
+    const seenDepUnits = new Set();
+    const activeDeps = rawDeps
       .filter((d) => {
-        if (!d || !d.stage || !factEligible(d)) return false;
-        if (!hasCoreFacts) return true;
+        if (!visibleSupportUnit(d) || !d.stage || d.stage === "reported" || !factEligible(d)) return false;
         const age = factAgeSec(d.updatedAt, nowS);
-        return age < 0 || age <= 20 || (d.assetId && policeAudioIds.has(d.assetId));
+        const keep = !hasCoreFacts || age < 0 || age <= 20 || (d.assetId && policeAudioIds.has(d.assetId));
+        if (!keep) return false;
+        const key = `${d.unit}:${d.noticeOnly ? "n" : "d"}`;
+        if (seenDepUnits.has(key)) return false;
+        seenDepUnits.add(key);
+        return true;
       })
-      .sort((a, b) => (depRanks[supportPhase(a.stage)] ?? 99) - (depRanks[supportPhase(b.stage)] ?? 99));
+      .sort((a, b) => (depRanks[supportPhase(a.stage, a.unit, a.direction)] ?? 99) - (depRanks[supportPhase(b.stage, b.unit, b.direction)] ?? 99));
 
     const depsHtml = activeDeps.length
       ? `<div class="pc-deploys ${activeDeps.length === 1 ? "single" : ""}">${activeDeps.map((d) => {
-          const phase = supportPhase(d.stage);
+          const phase = supportPhase(d.stage, d.unit, d.direction);
           const urgent = phase === "on_scene";
           const age = factAgeSec(d.updatedAt, nowS);
           const stale = age > 45;
+          const lbl = stageLabel(d);
+          if (!lbl) return "";
           return `<div class="pc-dep-chip ${urgent ? "urgent" : ""} ${stale ? "stale" : ""}">
-            <span class="pc-dep-glyph">${stageGlyph(d.stage)}</span>
-            <span class="pc-dep-text" style="color:${factInk(d.updatedAt, nowS, null)}">${esc(stageLabel(d))}</span>
+            <span class="pc-dep-glyph">${stageGlyph(d)}</span>
+            <span class="pc-dep-text" style="color:${factInk(d.updatedAt, nowS, null)}">${esc(lbl)}</span>
           </div>`;
         }).join("")}</div>`
       : "";
@@ -505,10 +552,11 @@ function renderAll() {
     } else {
       $("lyrics-lines").innerHTML = cues.map((cue) => {
         const isCur = cue.index === curIdx;
+        const posCls = isCur ? "current" : (curIdx >= 0 && cue.index < curIdx ? "neighbor past" : "neighbor next");
         const { primary, secondary } = pickText(cue.original, cue.translation);
-        return `<div class="lyric-item ${isCur ? "current" : "neighbor"}">
+        return `<div class="lyric-item ${posCls}">
           <div class="lyric-primary">${esc(primary)}</div>
-          ${isCur && secondary ? `<div class="lyric-secondary">${esc(secondary)}</div>` : ""}
+          ${secondary ? `<div class="lyric-secondary">${esc(secondary)}</div>` : ""}
         </div>`;
       }).join("");
     }

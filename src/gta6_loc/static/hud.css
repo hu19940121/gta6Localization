@@ -184,9 +184,9 @@ body[data-theme="transparent"] .police-badge svg { width: calc(12 * var(--u)); h
 body[data-theme="transparent"] .police-zh { font-size: calc(16 * var(--u) * var(--sub-scale)); }
 body[data-theme="transparent"] .police-en { font-size: calc(13.5 * var(--u) * var(--sub-scale)); }
 body[data-theme="transparent"] #music-zone {
-  right: calc(32 * var(--u));
-  width: calc(420 * var(--u));
-  gap: calc(10 * var(--u));
+  right: calc(29 * var(--u));
+  width: calc(360 * var(--u));
+  gap: calc(8 * var(--u));
 }
 body[data-theme="transparent"] .music-title { font-size: calc(18 * var(--u) * var(--lyric-scale)); }
 body[data-theme="transparent"] .music-artist { font-size: calc(14 * var(--u) * var(--lyric-scale)); }
@@ -200,8 +200,13 @@ body[data-theme="transparent"] .lyric-primary {
     0 calc(-1.2 * var(--u)) 0 #0c0c10,
     0 calc(2 * var(--u)) calc(5 * var(--u)) rgba(0,0,0,0.92);
 }
-body[data-theme="transparent"] .lyric-item.neighbor .lyric-primary { font-size: calc(21 * var(--u) * var(--lyric-scale)); }
+body[data-theme="transparent"] .lyric-item.neighbor.past .lyric-primary { font-size: calc(17 * var(--u) * var(--lyric-scale)); }
+body[data-theme="transparent"] .lyric-item.neighbor.next .lyric-primary,
+body[data-theme="transparent"] .lyric-item.neighbor .lyric-primary { font-size: calc(18.5 * var(--u) * var(--lyric-scale)); }
 body[data-theme="transparent"] .lyric-secondary { font-size: calc(19 * var(--u) * var(--lyric-scale)); }
+body[data-theme="transparent"] .lyric-item.neighbor.past .lyric-secondary { font-size: calc(11.5 * var(--u) * var(--lyric-scale)); }
+body[data-theme="transparent"] .lyric-item.neighbor.next .lyric-secondary,
+body[data-theme="transparent"] .lyric-item.neighbor .lyric-secondary { font-size: calc(12.5 * var(--u) * var(--lyric-scale)); }
 body[data-theme="transparent"] #caption-zone {
   left: calc(180 * var(--u));
   right: calc(180 * var(--u));
@@ -407,6 +412,7 @@ body[data-theme="transparent"] #toolbar:hover {
 #police-card[data-wanted="pursuit"] { border-color: rgba(255, 255, 255, 0.62); border-style: solid; }
 #police-card[data-wanted="reported"] { border-color: rgba(255, 255, 255, 0.62); border-style: dashed; }
 #police-card[data-wanted="responding"] { border-color: rgba(153, 153, 153, 0.62); border-style: solid; }
+#police-card[data-wanted="inactive"] { border-color: rgba(122, 127, 136, 0.45); border-style: solid; }
 #police-card[data-wanted="heat_known"] { border-color: rgba(237, 41, 57, 0.72); border-style: solid; }
 #police-card[data-wanted="heat_unknown"] { border-color: rgba(237, 41, 57, 0.72); border-style: dashed; }
 #police-card[data-wanted="visual_lost"] {
@@ -814,19 +820,23 @@ body[data-theme="transparent"] #toolbar:hover {
 .lyrics-lines {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
 }
 .lyric-item {
   transition: opacity 0.28s ease, transform 0.28s ease;
 }
 .lyric-item.neighbor {
-  opacity: 0.42;
-  transform: scale(0.93);
+  opacity: 0.45;
   transform-origin: right center;
+}
+.lyric-item.neighbor.past {
+  opacity: 0.30;
+}
+.lyric-item.neighbor.next {
+  opacity: 0.48;
 }
 .lyric-item.current {
   opacity: 1;
-  transform: scale(1);
 }
 .lyric-primary {
   font-size: calc(20px * var(--lyric-scale));
@@ -837,9 +847,16 @@ body[data-theme="transparent"] #toolbar:hover {
   paint-order: stroke fill;
   text-shadow: 0 2px 10px rgba(0, 0, 0, 0.78);
 }
-.lyric-item.neighbor .lyric-primary {
-  font-size: calc(16px * var(--lyric-scale));
+.lyric-item.neighbor .lyric-primary,
+.lyric-item.neighbor.next .lyric-primary {
+  font-size: calc(13.2px * var(--lyric-scale));
   font-weight: 400;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lyric-item.neighbor.past .lyric-primary {
+  font-size: calc(12px * var(--lyric-scale));
 }
 .lyric-secondary {
   font-family: var(--font-en);
@@ -849,6 +866,16 @@ body[data-theme="transparent"] #toolbar:hover {
   color: rgba(232, 236, 245, 0.84);
   margin-top: 2px;
   text-shadow: 0 1px 6px rgba(0, 0, 0, 0.85);
+}
+.lyric-item.neighbor .lyric-secondary,
+.lyric-item.neighbor.next .lyric-secondary {
+  font-size: calc(9.8px * var(--lyric-scale));
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.lyric-item.neighbor.past .lyric-secondary {
+  font-size: calc(9px * var(--lyric-scale));
 }
 
 /* ================= MAIN SUBTITLE BAND (BOTTOM CENTER) ================= */
