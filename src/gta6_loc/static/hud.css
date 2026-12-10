@@ -697,6 +697,8 @@ body[data-theme="transparent"] .drawer-backdrop:not(.open) {
 .police-line[data-role="dispatcher"]   { --role-ink: #e9e0c6; }
 .police-line[data-role="officer"]      { --role-ink: #91b6df; }
 .police-line[data-role="air_dispatch"] { --role-ink: #7fc7d0; }
+.police-line[data-role="military"]     { --role-ink: #afc49b; }
+.police-line[data-role="air_unit"]     { --role-ink: #96cedb; }
 
 .police-line::before {
   content: "";

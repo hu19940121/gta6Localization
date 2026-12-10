@@ -34,6 +34,7 @@ class UserSettings:
     police_display_mode: int = 1  # 1 detailed card | 0 compact captions only
     police_position: str = "topLeft"  # "topLeft" | "bottomRight"
     police_fast_scan: bool = True
+    media_stereo_filter: bool = True
     reduced_motion: bool = False
 
     def sanitized(self) -> "UserSettings":
@@ -57,6 +58,7 @@ class UserSettings:
         self.music_enabled = bool(self.music_enabled)
         self.police_enabled = bool(self.police_enabled)
         self.police_fast_scan = bool(self.police_fast_scan)
+        self.media_stereo_filter = bool(self.media_stereo_filter)
         self.reduced_motion = bool(self.reduced_motion)
         if self.device_index is not None:
             try:

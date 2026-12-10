@@ -45,6 +45,7 @@ class SettingsPatch(BaseModel):
     police_display_mode: int | None = None
     police_position: str | None = None
     police_fast_scan: bool | None = None
+    media_stereo_filter: bool | None = None
     reduced_motion: bool | None = None
     tv_ip: str | None = None
 
@@ -83,6 +84,7 @@ class LocalizationRuntime:
             offset_ms=self.settings.offset_ms,
             npc_mode=self.settings.npc_mode,
             police_fast_scan=self.settings.police_fast_scan,
+            media_stereo_filter=self.settings.media_stereo_filter,
             on_event=self._on_worker_event,
         )
         self._housekeeper_task: asyncio.Task[None] | None = None
@@ -268,6 +270,7 @@ class LocalizationRuntime:
             npc_mode=self.settings.npc_mode,
             language=self.settings.language,
             police_fast_scan=self.settings.police_fast_scan,
+            media_stereo_filter=self.settings.media_stereo_filter,
         )
         return self.settings
 

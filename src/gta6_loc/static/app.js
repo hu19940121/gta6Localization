@@ -16,7 +16,9 @@ const VEHICLE_PAINT = {
 const ROLE_LABEL = {
   dispatcher: "调度中心",
   air_dispatch: "空中支援",
-  officer: "警员"
+  officer: "警员",
+  military: "军方",
+  air_unit: "空中单位"
 };
 
 const SVG_ICONS = {
@@ -32,6 +34,8 @@ const SVG_ICONS = {
   dispatcher: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 5.5A4 4 0 0 1 10 5.5"/><rect x="1.3" y="5.5" width="1.6" height="3.4"/><rect x="9.1" y="5.5" width="1.6" height="3.4"/><path d="M9.5 9L7.5 10.6H5.5"/></svg>`,
   officer: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="6" height="6"/><path d="M4 4.5V1.5M5 6.6H7"/><rect x="5" y="8.4" width="2" height="1" fill="currentColor" stroke="none"/></svg>`,
   air_dispatch: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 3H10.5M6 1.5V9M2 10.5L6 8.5L10 10.5"/></svg>`,
+  air_unit: `<svg viewBox="0 0 12 12" fill="currentColor"><path d="M6 1L7.1 4.2L10.9 7.4V8.6L7 7.1V9.3L8.4 10.6V11.1L6 10.5L3.6 11.1V10.6L5 9.3V7.1L1.1 8.6V7.4L4.9 4.2Z"/></svg>`,
+  military: `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.8 2.4H10.2V6.3L6 10.6L1.8 6.3Z"/><path d="M3.8 6.6L6 4.5L8.2 6.6"/></svg>`,
   radioWave: `<svg viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="6" width="1.5" height="5" rx=".5"/><rect x="5" y="1.5" width="1.5" height="9.5" rx=".5"/><rect x="8" y="4" width="1.5" height="7" rx=".5"/></svg>`
 };
 
@@ -149,6 +153,7 @@ const state = {
     police_position: "topLeft",
     npc_mode: "precision",
     police_fast_scan: true,
+    media_stereo_filter: true,
     reduced_motion: false,
     tv_ip: ""
   },
@@ -284,10 +289,10 @@ function renderAll() {
   const policeAudioIds = new Set(policeLines.map((l) => l.audio_id).filter(Boolean));
 
   policeList.innerHTML = policeLines.map((line) => {
-    const rawRole = String(line.speaker_role || "").toLowerCase();
-    const role = (rawRole === "dispatcher" || rawRole === "dispatch" || rawRole === "central_dispatch") ? "dispatcher"
-      : (rawRole === "officer") ? "officer"
-      : (rawRole === "air_dispatch") ? "air_dispatch" : "";
+    const rawRole = String(line.speaker_role || "").trim().toLowerCase();
+    const role = (rawRole === "dispatcher" || rawRole === "dispatch" || rawRole === "central_dispatch" || rawRole === "中央调度") ? "dispatcher"
+      : (rawRole === "officer" || rawRole === "警员") ? "officer"
+      : (rawRole === "air_dispatch" || rawRole === "military" || rawRole === "air_unit") ? rawRole : "";
     const roleName = ROLE_LABEL[role] || "警频";
     const iconSvg = SVG_ICONS[role] || SVG_ICONS.radioWave;
     const { primary, secondary } = pickText(line.original, line.translation);
@@ -656,6 +661,7 @@ function syncControlsFromSettings() {
   $("chk-music").checked = !!s.music_enabled;
   $("chk-police").checked = !!s.police_enabled;
   $("chk-fast-scan").checked = !!s.police_fast_scan;
+  if ($("chk-stereo-filter")) $("chk-stereo-filter").checked = s.media_stereo_filter !== false;
   $("chk-reduced-motion").checked = !!s.reduced_motion;
   if ($("inp-tv-ip") && document.activeElement !== $("inp-tv-ip")) {
     $("inp-tv-ip").value = s.tv_ip || "";
@@ -850,6 +856,7 @@ $("chk-npc").onchange = (e) => patchSettings({ npc_enabled: e.target.checked });
 $("chk-music").onchange = (e) => patchSettings({ music_enabled: e.target.checked });
 $("chk-police").onchange = (e) => patchSettings({ police_enabled: e.target.checked });
 $("chk-fast-scan").onchange = (e) => patchSettings({ police_fast_scan: e.target.checked });
+if ($("chk-stereo-filter")) $("chk-stereo-filter").onchange = (e) => patchSettings({ media_stereo_filter: e.target.checked });
 $("chk-reduced-motion").onchange = (e) => patchSettings({ reduced_motion: e.target.checked });
 
 document.addEventListener("keydown", (e) => {

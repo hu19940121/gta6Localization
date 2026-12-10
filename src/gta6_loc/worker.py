@@ -48,6 +48,7 @@ class GameSubWorkerBridge:
         offset_ms: int = 0,
         npc_mode: str = "precision",
         police_fast_scan: bool = True,
+        media_stereo_filter: bool = True,
         on_event: Callable[[dict[str, Any]], None] | None = None,
     ) -> None:
         self.gamesub_dir = gamesub_dir
@@ -56,6 +57,7 @@ class GameSubWorkerBridge:
         self.npc_mode = npc_mode
         self.npc_mode_revision = 0
         self.police_fast_scan = police_fast_scan
+        self.media_stereo_filter = bool(media_stereo_filter)
         self.on_event = on_event
 
         self._lock = threading.RLock()
@@ -306,6 +308,7 @@ class GameSubWorkerBridge:
             "offset_ms": int(self.offset_ms),
             "npc_mode": self.npc_mode,
             "npc_mode_revision": int(self.npc_mode_revision),
+            "media_stereo_filter": bool(self.media_stereo_filter),
         }
         if cfg["protocol"] == PROTOCOL_V2 and target_fmt is not None:
             cfg["sample_rate"] = int(target_fmt.sample_rate)
@@ -325,6 +328,7 @@ class GameSubWorkerBridge:
         npc_mode: str | None = None,
         language: str | None = None,
         police_fast_scan: bool | None = None,
+        media_stereo_filter: bool | None = None,
     ) -> None:
         restart_needed = False
         with self._lock:
@@ -340,6 +344,8 @@ class GameSubWorkerBridge:
                 if npc_mode is not None and npc_mode in ("precision", "completion"):
                     self.npc_mode = npc_mode
                     self.npc_mode_revision += 1
+                if media_stereo_filter is not None:
+                    self.media_stereo_filter = bool(media_stereo_filter)
         if restart_needed:
             self.start()
             return
@@ -357,6 +363,9 @@ class GameSubWorkerBridge:
                 self.npc_mode = npc_mode
                 self.npc_mode_revision += 1
                 self.active_caption = None
+                changed = True
+            if media_stereo_filter is not None and bool(media_stereo_filter) != self.media_stereo_filter:
+                self.media_stereo_filter = bool(media_stereo_filter)
                 changed = True
             if changed and self.ready:
                 self._send_config_locked()
