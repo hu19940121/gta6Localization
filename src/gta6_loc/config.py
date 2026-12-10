@@ -33,6 +33,10 @@ class UserSettings:
     police_enabled: bool = True
     police_display_mode: int = 1  # 1 detailed card | 0 compact captions only
     police_position: str = "topLeft"  # "topLeft" | "bottomRight"
+    police_radio_position: str = "same"  # "same" | "topLeft" | "bottomRight"
+    caption_position: str = "bottom"  # "bottom" | "top"
+    caption_offset_y: int = 0  # -40..180 design px (1080p)
+    hud_contrast: str = "standard"  # "light" | "standard" | "deep"
     police_fast_scan: bool = True
     media_stereo_filter: bool = True
     reduced_motion: bool = False
@@ -53,6 +57,13 @@ class UserSettings:
         self.police_display_mode = 1 if int(self.police_display_mode) else 0
         if self.police_position not in ("topLeft", "bottomRight"):
             self.police_position = "topLeft"
+        if self.police_radio_position not in ("same", "topLeft", "bottomRight"):
+            self.police_radio_position = "same"
+        if self.caption_position not in ("bottom", "top"):
+            self.caption_position = "bottom"
+        self.caption_offset_y = max(-40, min(180, int(self.caption_offset_y)))
+        if self.hud_contrast not in ("light", "standard", "deep"):
+            self.hud_contrast = "standard"
         self.radio_enabled = bool(self.radio_enabled)
         self.npc_enabled = bool(self.npc_enabled)
         self.music_enabled = bool(self.music_enabled)

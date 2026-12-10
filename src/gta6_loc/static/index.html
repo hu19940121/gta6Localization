@@ -51,12 +51,86 @@
       <div id="lyrics-lines" class="lyrics-lines"></div>
     </section>
 
-    <!-- Main Subtitle Zone (bottom center) -->
+    <!-- Main Subtitle Zone (bottom or top center) -->
     <section id="caption-zone" aria-label="主字幕">
       <div id="caption-primary" class="caption-primary"></div>
       <div id="caption-secondary" class="caption-secondary"></div>
     </section>
+
+    <!-- Unobtrusive disconnect indicator (transparent TV overlay only, auto-fades) -->
+    <div id="tv-net-badge" class="tv-net-badge" aria-hidden="true">○ 字幕服务未连接</div>
   </div>
+
+  <!-- Mobile Companion Remote (shown only on narrow non-transparent mobile screens) -->
+  <main id="mobile-companion" aria-label="手机遥控面板">
+    <header class="mc-header">
+      <div class="mc-status">
+        <span id="mc-dot" class="dot"></span>
+        <div class="mc-status-text">
+          <div id="mc-title" class="mc-title">连接中…</div>
+          <div id="mc-sub" class="mc-sub">等待本地字幕服务</div>
+        </div>
+      </div>
+      <div class="mc-head-actions">
+        <button id="mc-btn-pause" class="tb-btn" type="button">暂停</button>
+        <button id="mc-btn-settings" class="tb-btn" type="button">设置</button>
+      </div>
+    </header>
+
+    <section class="mc-card">
+      <div class="mc-card-head">
+        <span>实时音频电平</span>
+        <span id="mc-meter-db" class="mc-db">-96.0 dB</span>
+      </div>
+      <div class="meter-wrap">
+        <div class="meter-bar-lg">
+          <span class="meter-zone-sweet" title="最佳识别区间 -25 ~ -12 dB"></span>
+          <span class="meter-tick tick-42" title="精准模式起振门限 -42 dB"></span>
+          <span class="meter-tick tick-6" title="削波预警 -6 dB"></span>
+          <i id="mc-meter-fill"></i>
+        </div>
+        <div class="meter-scale">
+          <span>-72</span>
+          <span class="tick-lbl-42">-42 精准</span>
+          <span class="tick-lbl-sweet">最佳</span>
+          <span class="tick-lbl-6">-6</span>
+        </div>
+      </div>
+    </section>
+
+    <section class="mc-card">
+      <div class="mc-card-head">
+        <span>显示器悬浮窗遥控</span>
+        <span id="mc-tv-state" class="mc-pill">未检测</span>
+      </div>
+      <div class="tv-btn-grid">
+        <button class="tb-btn tv-primary" id="mc-tv-start" type="button">开启 HUD</button>
+        <button class="tb-btn" id="mc-tv-demo" type="button">演示</button>
+        <button class="tb-btn" id="mc-tv-reload" type="button">刷新</button>
+        <button class="tb-btn" id="mc-tv-stop" type="button">隐藏</button>
+      </div>
+      <div id="mc-tv-msg" class="mc-tv-msg" style="display:none"></div>
+      <div class="mc-chip-row" aria-label="快捷频道开关">
+        <button class="mc-chip active" data-ch="radio_enabled" type="button">电台</button>
+        <button class="mc-chip active" data-ch="npc_enabled" type="button">路人</button>
+        <button class="mc-chip active" data-ch="music_enabled" type="button">歌词</button>
+        <button class="mc-chip active" data-ch="police_enabled" type="button">警频</button>
+      </div>
+    </section>
+
+    <section class="mc-card mc-feed-card">
+      <div class="mc-card-head">
+        <span>实时字幕记录</span>
+        <div class="filter-pills" data-filter-group="history">
+          <button class="active" data-filter="all" type="button">全部</button>
+          <button data-filter="radio" type="button">电台</button>
+          <button data-filter="npc" type="button">路人</button>
+          <button data-filter="police" type="button">警频</button>
+        </div>
+      </div>
+      <div id="mc-history-list" class="mc-feed-list"></div>
+    </section>
+  </main>
 
   <!-- Backdrop -->
   <div id="backdrop" class="drawer-backdrop"></div>
@@ -83,7 +157,20 @@
               <span>实时音频电平</span>
               <span id="meter-db" style="font-family:var(--font-en);color:var(--text-dim)">-96.0 dB</span>
             </div>
-            <div class="meter-bar-lg"><i id="lg-meter-fill"></i></div>
+            <div class="meter-wrap">
+              <div class="meter-bar-lg">
+                <span class="meter-zone-sweet" title="最佳识别区间 -25 ~ -12 dB"></span>
+                <span class="meter-tick tick-42" title="精准模式起振门限 -42 dB"></span>
+                <span class="meter-tick tick-6" title="削波预警 -6 dB"></span>
+                <i id="lg-meter-fill"></i>
+              </div>
+              <div class="meter-scale">
+                <span>-72</span>
+                <span class="tick-lbl-42">-42 精准</span>
+                <span class="tick-lbl-sweet">最佳</span>
+                <span class="tick-lbl-6">-6</span>
+              </div>
+            </div>
           </div>
           <div id="engine-status-box" class="status-box">正在加载字幕资源…</div>
         </div>
@@ -114,6 +201,31 @@
               <button data-val="dark" type="button">深色</button>
               <button data-val="oled" type="button">纯黑</button>
               <button data-val="transparent" type="button">透明OBS</button>
+            </div>
+          </div>
+          <div class="field-row">
+            <span>字幕位置</span>
+            <div class="seg" data-seg="caption_position">
+              <button data-val="bottom" type="button">底部</button>
+              <button data-val="top" type="button">顶部</button>
+            </div>
+          </div>
+          <div class="field-col">
+            <div class="field-row">
+              <span>字幕垂直微调 (避让官方字幕)</span>
+              <span style="display:flex;align-items:center;gap:6px">
+                <b id="cap-offset-val" style="font-family:var(--font-en)">0 px</b>
+                <button class="tb-btn" id="btn-cap-offset-zero" type="button">归零</button>
+              </span>
+            </div>
+            <input id="rng-cap-offset" type="range" min="-40" max="180" step="4" value="0" />
+          </div>
+          <div class="field-row">
+            <span>底色与黑边</span>
+            <div class="seg" data-seg="hud_contrast">
+              <button data-val="light" type="button">通透</button>
+              <button data-val="standard" type="button">标准</button>
+              <button data-val="deep" type="button">深邃</button>
             </div>
           </div>
           <div class="field-row">
@@ -190,10 +302,18 @@
             </div>
           </div>
           <div class="field-row">
-            <span>警频布局位置</span>
+            <span>警频情报卡位置</span>
             <div class="seg" data-seg="police_position">
               <button data-val="topLeft" type="button">左上角</button>
               <button data-val="bottomRight" type="button">右下角</button>
+            </div>
+          </div>
+          <div class="field-row">
+            <span>警频播报条位置</span>
+            <div class="seg" data-seg="police_radio_position">
+              <button data-val="same" type="button">跟随</button>
+              <button data-val="topLeft" type="button">左上</button>
+              <button data-val="bottomRight" type="button">右下</button>
             </div>
           </div>
           <div class="field-row">
@@ -230,6 +350,14 @@
       <div style="display:flex;gap:6px">
         <button class="tb-btn" id="btn-clear-history" type="button">清空</button>
         <button class="tb-btn" id="close-history" type="button">关闭</button>
+      </div>
+    </div>
+    <div class="hist-filter-bar">
+      <div class="filter-pills" data-filter-group="history">
+        <button class="active" data-filter="all" type="button">全部</button>
+        <button data-filter="radio" type="button">电台</button>
+        <button data-filter="npc" type="button">路人</button>
+        <button data-filter="police" type="button">警频</button>
       </div>
     </div>
     <div id="history-list" class="drawer-body"></div>

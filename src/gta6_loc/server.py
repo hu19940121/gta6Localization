@@ -44,6 +44,10 @@ class SettingsPatch(BaseModel):
     police_enabled: bool | None = None
     police_display_mode: int | None = None
     police_position: str | None = None
+    police_radio_position: str | None = None
+    caption_position: str | None = None
+    caption_offset_y: int | None = None
+    hud_contrast: str | None = None
     police_fast_scan: bool | None = None
     media_stereo_filter: bool | None = None
     reduced_motion: bool | None = None

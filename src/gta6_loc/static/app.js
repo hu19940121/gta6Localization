@@ -151,12 +151,17 @@ const state = {
     police_enabled: true,
     police_display_mode: 1,
     police_position: "topLeft",
+    police_radio_position: "same",
+    caption_position: "bottom",
+    caption_offset_y: 0,
+    hud_contrast: "standard",
     npc_mode: "precision",
     police_fast_scan: true,
     media_stereo_filter: true,
     reduced_motion: false,
     tv_ip: ""
   },
+  historyFilter: "all",
   resource_status: { stage: "loading", message: "正在连接本地识别服务…" },
   active_device_index: null,
   active_device_name: "",
@@ -189,6 +194,9 @@ function applyThemeAndSize() {
   const theme = urlTheme || state.settings.theme || "dark";
   document.body.dataset.theme = theme;
   document.body.dataset.size = String(state.settings.size_preset ?? 1);
+  document.body.dataset.contrast = state.settings.hud_contrast || "standard";
+  document.body.dataset.captionPos = state.settings.caption_position || "bottom";
+  document.body.style.setProperty("--caption-offset-y", String(Number(state.settings.caption_offset_y || 0)));
   document.body.classList.toggle("reduced-motion", !!state.settings.reduced_motion);
   $("hud").style.transform = "";
 }
@@ -282,6 +290,12 @@ function renderAll() {
   const policeCard = $("police-card");
   const policeMajor = $("police-major");
   policeZone.dataset.pos = s.police_position || "topLeft";
+  const radioPos = s.police_radio_position || "same";
+  if (radioPos === "same" || radioPos === policeZone.dataset.pos) {
+    delete policeList.dataset.detached;
+  } else {
+    policeList.dataset.detached = radioPos;
+  }
 
   const policeLines = s.police_enabled
     ? channels.filter((c) => (c.source_kind || c.channel) === "police").slice(0, 3)
@@ -643,6 +657,32 @@ function renderStatus() {
   $("btn-pause").textContent = state.paused ? "继续" : "暂停";
   $("btn-pause").classList.toggle("active", state.paused);
   $("btn-demo").classList.toggle("active", state.demo);
+
+  // Sync mobile companion header
+  const mcDot = $("mc-dot");
+  if (mcDot) {
+    mcDot.className = dot.className;
+    $("mc-title").textContent = lbl.textContent;
+    $("mc-sub").textContent = state.active_device_name || rs.message || "等待音频输入";
+    $("mc-btn-pause").textContent = state.paused ? "继续" : "暂停";
+    $("mc-btn-pause").classList.toggle("active", state.paused);
+  }
+}
+
+let tvNetTimer = null;
+function showTvDisconnectBadge(disconnected) {
+  const badge = $("tv-net-badge");
+  if (!badge) return;
+  if (tvNetTimer) {
+    clearTimeout(tvNetTimer);
+    tvNetTimer = null;
+  }
+  if (!disconnected) {
+    badge.classList.remove("visible");
+    return;
+  }
+  badge.classList.add("visible");
+  tvNetTimer = setTimeout(() => badge.classList.remove("visible"), 4000);
 }
 
 function syncControlsFromSettings() {
@@ -656,6 +696,11 @@ function syncControlsFromSettings() {
   });
   $("rng-offset").value = String(s.offset_ms || 0);
   $("offset-val").textContent = `${s.offset_ms > 0 ? "+" : ""}${s.offset_ms || 0} ms`;
+  if ($("rng-cap-offset")) {
+    const cy = Number(s.caption_offset_y || 0);
+    $("rng-cap-offset").value = String(cy);
+    $("cap-offset-val").textContent = `${cy > 0 ? "+" : ""}${cy} px`;
+  }
   $("chk-radio").checked = !!s.radio_enabled;
   $("chk-npc").checked = !!s.npc_enabled;
   $("chk-music").checked = !!s.music_enabled;
@@ -666,19 +711,31 @@ function syncControlsFromSettings() {
   if ($("inp-tv-ip") && document.activeElement !== $("inp-tv-ip")) {
     $("inp-tv-ip").value = s.tv_ip || "";
   }
+  document.querySelectorAll(".mc-chip[data-ch]").forEach((chip) => {
+    chip.classList.toggle("active", !!s[chip.dataset.ch]);
+  });
 }
 
-function renderHistory() {
-  const box = $("history-list");
-  if (!state.history.length) {
-    box.innerHTML = `<div class="status-box" style="text-align:center;padding:24px">暂无识别记录，播放游戏音频后会自动记在这里</div>`;
+function matchHistoryFilter(item, filter) {
+  if (!filter || filter === "all") return true;
+  if (filter === "radio") return item.kind === "radio" || item.kind === "podcast";
+  return item.kind === filter;
+}
+
+function renderHistoryInto(box, emptyMsg) {
+  if (!box) return;
+  const filter = state.historyFilter || "all";
+  const items = state.history.filter((h) => matchHistoryFilter(h, filter));
+  if (!items.length) {
+    box.innerHTML = `<div class="status-box" style="text-align:center;padding:20px">${esc(emptyMsg)}</div>`;
     return;
   }
   const kindLabel = { radio: "电台", podcast: "播客", npc: "路人", police: "警频" };
-  box.innerHTML = [...state.history].reverse().map((h) => {
+  box.innerHTML = [...items].reverse().map((h) => {
     const tag = kindLabel[h.kind] || h.kind;
     const role = h.kind === "police" && ROLE_LABEL[h.speaker_role] ? ` · ${ROLE_LABEL[h.speaker_role]}` : "";
-    return `<div class="hist-item">
+    const copyText = [h.translation, h.original].filter(Boolean).join("\n");
+    return `<div class="hist-item" data-copy="${esc(copyText)}" title="点击复制">
       <div class="hist-meta">
         <span class="hist-tag ${esc(h.kind)}">${esc(tag + role)}</span>
         <span>${esc(h.time)}</span>
@@ -688,6 +745,39 @@ function renderHistory() {
     </div>`;
   }).join("");
 }
+
+function renderHistory() {
+  const empty = state.history.length ? "当前频道筛选下暂无记录" : "暂无识别记录，播放游戏音频后会自动记在这里";
+  renderHistoryInto($("history-list"), empty);
+  renderHistoryInto($("mc-history-list"), empty);
+}
+
+function setHistoryFilter(filter) {
+  state.historyFilter = filter || "all";
+  document.querySelectorAll('.filter-pills[data-filter-group="history"] button').forEach((btn) => {
+    btn.classList.toggle("active", btn.dataset.filter === state.historyFilter);
+  });
+  renderHistory();
+}
+
+function bindHistoryCopy(box) {
+  if (!box) return;
+  box.addEventListener("click", (e) => {
+    const card = e.target.closest(".hist-item");
+    if (!card || !card.dataset.copy) return;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(card.dataset.copy).catch(() => {});
+    }
+    const metaRight = card.querySelector(".hist-meta span:last-child");
+    if (metaRight) {
+      const prev = metaRight.textContent;
+      metaRight.textContent = "已复制";
+      setTimeout(() => { metaRight.textContent = prev; }, 900);
+    }
+  });
+}
+bindHistoryCopy($("history-list"));
+bindHistoryCopy($("mc-history-list"));
 
 async function patchSettings(patch) {
   Object.assign(state.settings, patch);
@@ -719,10 +809,15 @@ async function loadDevices() {
 }
 
 function updateMeter(rms, dbfs) {
-  const pct = Math.max(0, Math.min(100, ((dbfs + 72) / 66) * 100));
+  const pct = Math.max(0, Math.min(100, ((dbfs + 72) / 72) * 100));
+  const dbText = `${Number(dbfs).toFixed(1)} dB`;
   $("mini-meter-fill").style.width = `${pct.toFixed(0)}%`;
   $("lg-meter-fill").style.width = `${pct.toFixed(0)}%`;
-  $("meter-db").textContent = `${Number(dbfs).toFixed(1)} dB`;
+  $("meter-db").textContent = dbText;
+  if ($("mc-meter-fill")) {
+    $("mc-meter-fill").style.width = `${pct.toFixed(0)}%`;
+    $("mc-meter-db").textContent = dbText;
+  }
   const bars = $("standby-wave").children;
   for (let i = 0; i < bars.length; i++) {
     const weight = 1 - Math.abs(i - 3) * 0.18;
@@ -765,9 +860,7 @@ $("btn-pause").onclick = async () => {
 };
 function renderTvHudStatus(info) {
   if (!info) return;
-  const st = $("tv-hud-state");
-  const box = $("tv-hud-msg");
-  if (st) {
+  for (const st of [$("tv-hud-state"), $("mc-tv-state")].filter(Boolean)) {
     if (info.running === true) {
       st.textContent = "运行中";
       st.style.color = "var(--ok-green)";
@@ -779,14 +872,19 @@ function renderTvHudStatus(info) {
       st.style.color = "var(--alert-red)";
     }
   }
-  if (box && info.message) {
-    box.style.display = "block";
-    box.textContent = info.message;
+  for (const box of [$("tv-hud-msg"), $("mc-tv-msg")].filter(Boolean)) {
+    if (info.message) {
+      box.style.display = "block";
+      box.textContent = info.message;
+    }
   }
 }
 
 async function callTvHud(action, silent) {
-  const btns = ["btn-tv-start", "btn-tv-demo", "btn-tv-reload", "btn-tv-stop", "btn-tv-kill"].map((id) => $(id)).filter(Boolean);
+  const btns = [
+    "btn-tv-start", "btn-tv-demo", "btn-tv-reload", "btn-tv-stop", "btn-tv-kill",
+    "mc-tv-start", "mc-tv-demo", "mc-tv-reload", "mc-tv-stop"
+  ].map((id) => $(id)).filter(Boolean);
   const tvIp = ($("inp-tv-ip")?.value || state.settings.tv_ip || "").trim();
   if (!silent) {
     btns.forEach((b) => { b.disabled = true; });
@@ -812,6 +910,30 @@ $("btn-tv-demo").onclick = () => callTvHud("demo", false);
 $("btn-tv-reload").onclick = () => callTvHud("reload", false);
 $("btn-tv-stop").onclick = () => callTvHud("stop", false);
 $("btn-tv-kill").onclick = () => callTvHud("kill", false);
+if ($("mc-tv-start")) $("mc-tv-start").onclick = () => callTvHud("start", false);
+if ($("mc-tv-demo")) $("mc-tv-demo").onclick = () => callTvHud("demo", false);
+if ($("mc-tv-reload")) $("mc-tv-reload").onclick = () => callTvHud("reload", false);
+if ($("mc-tv-stop")) $("mc-tv-stop").onclick = () => callTvHud("stop", false);
+if ($("mc-btn-pause")) $("mc-btn-pause").onclick = async () => { await fetch("/api/pause", { method: "POST" }); };
+if ($("mc-btn-settings")) $("mc-btn-settings").onclick = () => openDrawer("drawer-settings");
+document.querySelectorAll(".mc-chip[data-ch]").forEach((chip) => {
+  chip.onclick = () => {
+    const k = chip.dataset.ch;
+    patchSettings({ [k]: !state.settings[k] });
+  };
+});
+document.querySelectorAll('.filter-pills[data-filter-group="history"] button').forEach((btn) => {
+  btn.onclick = () => setHistoryFilter(btn.dataset.filter);
+});
+if ($("rng-cap-offset")) {
+  $("rng-cap-offset").oninput = (e) => {
+    const v = Number(e.target.value);
+    $("cap-offset-val").textContent = `${v > 0 ? "+" : ""}${v} px`;
+    document.body.style.setProperty("--caption-offset-y", String(v));
+  };
+  $("rng-cap-offset").onchange = (e) => patchSettings({ caption_offset_y: Number(e.target.value) });
+}
+if ($("btn-cap-offset-zero")) $("btn-cap-offset-zero").onclick = () => patchSettings({ caption_offset_y: 0 });
 $("inp-tv-ip").onchange = (e) => patchSettings({ tv_ip: e.target.value.trim() });
 
 $("btn-reset-stream").onclick = async () => {
@@ -870,10 +992,12 @@ function connectWs() {
   ws = new WebSocket(`${proto}//${location.host}/ws`);
   ws.onopen = () => {
     state.wsConnected = true;
+    showTvDisconnectBadge(false);
     renderStatus();
   };
   ws.onclose = () => {
     state.wsConnected = false;
+    showTvDisconnectBadge(true);
     renderStatus();
     setTimeout(connectWs, 1200);
   };
@@ -895,6 +1019,10 @@ function connectWs() {
         state.history = msg.history || [];
         syncControlsFromSettings();
         renderAll();
+        renderHistory();
+        if (window.innerWidth <= 720 && state.settings.tv_ip && (urlTheme || state.settings.theme) !== "transparent") {
+          callTvHud("status", true);
+        }
         break;
       case "settings":
         Object.assign(state.settings, msg.settings || {});
@@ -911,7 +1039,7 @@ function connectWs() {
         if (Array.isArray(msg.history_added) && msg.history_added.length) {
           state.history.push(...msg.history_added);
           if (state.history.length > 150) state.history = state.history.slice(-150);
-          if ($("drawer-history").classList.contains("open")) renderHistory();
+          if ($("drawer-history").classList.contains("open") || window.innerWidth <= 720) renderHistory();
         }
         renderAll();
         break;
