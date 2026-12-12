@@ -154,6 +154,7 @@ const state = {
     police_radio_position: "same",
     caption_position: "bottom",
     caption_offset_y: 0,
+    caption_scale: 100,
     hud_contrast: "standard",
     npc_mode: "precision",
     police_fast_scan: true,
@@ -197,6 +198,7 @@ function applyThemeAndSize() {
   document.body.dataset.contrast = state.settings.hud_contrast || "standard";
   document.body.dataset.captionPos = state.settings.caption_position || "bottom";
   document.body.style.setProperty("--caption-offset-y", String(Number(state.settings.caption_offset_y || 0)));
+  document.body.style.setProperty("--caption-scale", String((Number(state.settings.caption_scale || 100)) / 100));
   document.body.classList.toggle("reduced-motion", !!state.settings.reduced_motion);
   $("hud").style.transform = "";
 }
@@ -701,6 +703,11 @@ function syncControlsFromSettings() {
     $("rng-cap-offset").value = String(cy);
     $("cap-offset-val").textContent = `${cy > 0 ? "+" : ""}${cy} px`;
   }
+  if ($("rng-cap-scale")) {
+    const cs = Number(s.caption_scale || 100);
+    $("rng-cap-scale").value = String(cs);
+    $("cap-scale-val").textContent = `${cs}%`;
+  }
   $("chk-radio").checked = !!s.radio_enabled;
   $("chk-npc").checked = !!s.npc_enabled;
   $("chk-music").checked = !!s.music_enabled;
@@ -934,6 +941,15 @@ if ($("rng-cap-offset")) {
   $("rng-cap-offset").onchange = (e) => patchSettings({ caption_offset_y: Number(e.target.value) });
 }
 if ($("btn-cap-offset-zero")) $("btn-cap-offset-zero").onclick = () => patchSettings({ caption_offset_y: 0 });
+if ($("rng-cap-scale")) {
+  $("rng-cap-scale").oninput = (e) => {
+    const v = Number(e.target.value);
+    $("cap-scale-val").textContent = `${v}%`;
+    document.body.style.setProperty("--caption-scale", String(v / 100));
+  };
+  $("rng-cap-scale").onchange = (e) => patchSettings({ caption_scale: Number(e.target.value) });
+}
+if ($("btn-cap-scale-reset")) $("btn-cap-scale-reset").onclick = () => patchSettings({ caption_scale: 100 });
 $("inp-tv-ip").onchange = (e) => patchSettings({ tv_ip: e.target.value.trim() });
 
 $("btn-reset-stream").onclick = async () => {

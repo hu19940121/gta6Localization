@@ -36,6 +36,7 @@ class UserSettings:
     police_radio_position: str = "same"  # "same" | "topLeft" | "bottomRight"
     caption_position: str = "bottom"  # "bottom" | "top"
     caption_offset_y: int = 0  # -40..180 design px (1080p)
+    caption_scale: int = 100  # 50..180 percent for bottom/main caption
     hud_contrast: str = "standard"  # "light" | "standard" | "deep"
     police_fast_scan: bool = True
     media_stereo_filter: bool = True
@@ -62,6 +63,7 @@ class UserSettings:
         if self.caption_position not in ("bottom", "top"):
             self.caption_position = "bottom"
         self.caption_offset_y = max(-40, min(180, int(self.caption_offset_y)))
+        self.caption_scale = max(50, min(180, int(self.caption_scale)))
         if self.hud_contrast not in ("light", "standard", "deep"):
             self.hud_contrast = "standard"
         self.radio_enabled = bool(self.radio_enabled)

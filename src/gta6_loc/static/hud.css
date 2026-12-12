@@ -57,6 +57,7 @@
   --warn-amber: #ffbe55;
   --sub-scale: 1;
   --lyric-scale: 1;
+  --caption-scale: 1;
   --card-alpha: 0.62;
   --radio-alpha: 0.62;
   --outline-px: 1.5;
@@ -250,7 +251,7 @@ body[data-theme="transparent"] #police-radio-list[data-detached="bottomRight"] {
   align-items: flex-end;
 }
 body[data-theme="transparent"] .caption-primary {
-  font-size: calc(30 * var(--u) * var(--sub-scale));
+  font-size: calc(30 * var(--u) * var(--sub-scale) * var(--caption-scale));
   font-weight: 500;
   color: #ffffff;
   -webkit-text-stroke: 0;
@@ -266,7 +267,7 @@ body[data-theme="transparent"] .caption-primary {
     0 calc(2.5 * var(--u)) calc(6 * var(--u)) rgba(0, 0, 0, 0.95);
 }
 body[data-theme="transparent"] .caption-secondary {
-  font-size: calc(22 * var(--u) * var(--sub-scale));
+  font-size: calc(22 * var(--u) * var(--sub-scale) * var(--caption-scale));
   font-weight: 500;
   color: #f0f3f8;
   -webkit-text-stroke: 0;
@@ -985,7 +986,7 @@ body[data-theme="transparent"] .tv-net-badge.visible {
 }
 
 .caption-primary {
-  font-size: clamp(20px, calc(3.2vh * var(--sub-scale)), calc(38px * var(--sub-scale)));
+  font-size: clamp(calc(16px * var(--caption-scale)), calc(3.2vh * var(--sub-scale) * var(--caption-scale)), calc(44px * var(--sub-scale) * var(--caption-scale)));
   font-weight: 400;
   line-height: 1.26;
   color: #fafafa;
@@ -1005,7 +1006,7 @@ body[data-theme="transparent"] .tv-net-badge.visible {
 
 .caption-secondary {
   font-family: var(--font-en), var(--font-zh);
-  font-size: clamp(14px, calc(2.35vh * var(--sub-scale)), calc(27px * var(--sub-scale)));
+  font-size: clamp(calc(12px * var(--caption-scale)), calc(2.35vh * var(--sub-scale) * var(--caption-scale)), calc(32px * var(--sub-scale) * var(--caption-scale)));
   line-height: 1.25;
   color: #e2e6ef;
   -webkit-text-stroke: 0.08em #121216;

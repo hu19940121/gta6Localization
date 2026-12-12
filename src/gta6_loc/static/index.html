@@ -212,6 +212,16 @@
           </div>
           <div class="field-col">
             <div class="field-row">
+              <span>下边主字幕大小 (不影响警频/歌词)</span>
+              <span style="display:flex;align-items:center;gap:6px">
+                <b id="cap-scale-val" style="font-family:var(--font-en)">100%</b>
+                <button class="tb-btn" id="btn-cap-scale-reset" type="button">还原</button>
+              </span>
+            </div>
+            <input id="rng-cap-scale" type="range" min="50" max="180" step="5" value="100" />
+          </div>
+          <div class="field-col">
+            <div class="field-row">
               <span>字幕垂直微调 (避让官方字幕)</span>
               <span style="display:flex;align-items:center;gap:6px">
                 <b id="cap-offset-val" style="font-family:var(--font-en)">0 px</b>
