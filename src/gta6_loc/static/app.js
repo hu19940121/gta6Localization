@@ -143,6 +143,7 @@ const state = {
     display_mode: "bilingual",
     size_preset: 1,
     theme: "dark",
+    ui_style: "classic",
     language: "zh-Hans",
     offset_ms: 0,
     radio_enabled: true,
@@ -156,6 +157,7 @@ const state = {
     caption_offset_y: 0,
     caption_scale: 100,
     hud_contrast: "standard",
+    recognition_profile: "precision",
     npc_mode: "precision",
     police_fast_scan: true,
     media_stereo_filter: true,
@@ -174,10 +176,14 @@ const state = {
   history: []
 };
 
+const $ = (id) => document.getElementById(id);
 const urlParams = new URLSearchParams(location.search);
 const urlTheme = urlParams.get("theme");
+const stylePreview = ["coast", "cinema", "grid", "classic"].includes(urlParams.get("preview"));
+if (location.protocol === "file:" || location.pathname === "/static/index.html") {
+  $("style-link").href = "styles.html";
+}
 if (urlParams.get("demo") === "1") state.demo = true;
-const $ = (id) => document.getElementById(id);
 
 function esc(s) {
   return String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -194,6 +200,7 @@ function fmtAge(updatedAt, nowS) {
 function applyThemeAndSize() {
   const theme = urlTheme || state.settings.theme || "dark";
   document.body.dataset.theme = theme;
+  document.body.dataset.skin = state.settings.ui_style || "classic";
   document.body.dataset.size = String(state.settings.size_preset ?? 1);
   document.body.dataset.contrast = state.settings.hud_contrast || "standard";
   document.body.dataset.captionPos = state.settings.caption_position || "bottom";
@@ -270,8 +277,18 @@ function getDemoPayload() {
   };
 }
 
-function renderAll() {
-  applyThemeAndSize();
+let policeVisible = false;
+let mainVisible = false;
+const previousMarkup = new WeakMap();
+function replaceMarkup(node, html) {
+  if (previousMarkup.get(node) === html) return;
+  previousMarkup.set(node, html);
+  node.innerHTML = html;
+}
+
+function renderAll(change = "all") {
+  if (state.demo) change = "all";
+  if (change === "all") applyThemeAndSize();
 
   const src = state.demo ? getDemoPayload() : {
     caption: state.caption,
@@ -286,6 +303,16 @@ function renderAll() {
     ? cap.channels
     : (cap && (cap.original || cap.translation) ? [cap] : []);
 
+  const song = s.music_enabled ? src.music : null;
+  const hasMusic = !!(song && song.title);
+  if (change !== "music") policeVisible = renderPolice(s, src, channels, change);
+  if (change === "all" || change === "music") renderMusic(song, hasMusic);
+  if (change !== "police") mainVisible = renderCaption(s, channels, hasMusic);
+  $("standby").classList.toggle("hidden", mainVisible || hasMusic || policeVisible);
+  if (change === "all") renderStatus();
+}
+
+function renderPolice(s, src, channels, change) {
   // 1. Official Dual-Layout Police HUD (Intel Card + Major Event + Radio Strip)
   const policeZone = $("police-zone");
   const policeList = $("police-radio-list");
@@ -304,7 +331,7 @@ function renderAll() {
     : [];
   const policeAudioIds = new Set(policeLines.map((l) => l.audio_id).filter(Boolean));
 
-  policeList.innerHTML = policeLines.map((line) => {
+  if (change !== "police") replaceMarkup(policeList, policeLines.map((line) => {
     const rawRole = String(line.speaker_role || "").trim().toLowerCase();
     const role = (rawRole === "dispatcher" || rawRole === "dispatch" || rawRole === "central_dispatch" || rawRole === "中央调度") ? "dispatcher"
       : (rawRole === "officer" || rawRole === "警员") ? "officer"
@@ -319,7 +346,7 @@ function renderAll() {
         ${secondary ? `<div class="police-en">${esc(secondary)}</div>` : ""}
       </div>
     </div>`;
-  }).join("");
+  }).join(""));
 
   const pStatus = s.police_enabled && s.police_display_mode === 1 ? src.police : null;
   let hasPoliceCard = false;
@@ -532,7 +559,7 @@ function renderAll() {
       hasPoliceCard = true;
       policeCard.dataset.wanted = wantedState;
       policeCard.classList.toggle("resting", !policeLines.length && !hasMajorEvent);
-      policeCard.innerHTML = `
+      replaceMarkup(policeCard, `
         <div class="pc-header">
           <span class="pc-header-icon">${headIcon}</span>
           <span class="pc-headline">${esc(headline)}</span>
@@ -545,23 +572,24 @@ function renderAll() {
         ${appHtml}
         ${(factRows.length || appHtml) && depsHtml ? `<div class="pc-divider"></div>` : ""}
         ${depsHtml}
-      `;
+      `);
       policeCard.classList.add("visible");
     }
   }
   if (!hasPoliceCard) {
     policeCard.classList.remove("visible");
-    policeCard.innerHTML = "";
+    replaceMarkup(policeCard, "");
   }
   if (!hasMajorEvent) {
     policeMajor.classList.remove("visible");
     policeMajor.innerHTML = "";
   }
 
-  // 2. Music Lyrics Rail
+  return !!(policeLines.length || hasPoliceCard || hasMajorEvent);
+}
+
+function renderMusic(song, hasMusic) {
   const musicZone = $("music-zone");
-  const song = s.music_enabled ? src.music : null;
-  const hasMusic = !!(song && song.title);
   if (hasMusic) {
     musicZone.classList.add("visible");
     $("music-title").textContent = song.title;
@@ -569,9 +597,9 @@ function renderAll() {
     const cues = Array.isArray(song.cues) ? song.cues : [];
     const curIdx = typeof song.current_index === "number" ? song.current_index : -1;
     if (song.instrumental && !cues.length) {
-      $("lyrics-lines").innerHTML = `<div class="lyric-item neighbor"><div class="lyric-primary">♪ 纯音乐，请欣赏</div></div>`;
+      replaceMarkup($("lyrics-lines"), `<div class="lyric-item neighbor"><div class="lyric-primary">♪ 纯音乐，请欣赏</div></div>`);
     } else {
-      $("lyrics-lines").innerHTML = cues.map((cue) => {
+      replaceMarkup($("lyrics-lines"), cues.map((cue) => {
         const isCur = cue.index === curIdx;
         const posCls = isCur ? "current" : (curIdx >= 0 && cue.index < curIdx ? "neighbor past" : "neighbor next");
         const { primary, secondary } = pickText(cue.original, cue.translation);
@@ -579,12 +607,15 @@ function renderAll() {
           <div class="lyric-primary">${esc(primary)}</div>
           ${secondary ? `<div class="lyric-secondary">${esc(secondary)}</div>` : ""}
         </div>`;
-      }).join("");
+      }).join(""));
     }
   } else {
     musicZone.classList.remove("visible");
   }
 
+}
+
+function renderCaption(s, channels, hasMusic) {
   // 3. Main Bottom Caption (Radio / Podcast > NPC; Radio/Music hides NPC per HUD contract)
   const radioItem = s.radio_enabled
     ? channels.find((c) => ["radio", "podcast"].includes(c.source_kind || c.channel))
@@ -598,24 +629,23 @@ function renderAll() {
   const mainItem = radioItem || npcItem || fallbackItem;
 
   const capPri = $("caption-primary");
+  $("caption-zone").classList.toggle("populated", !!mainItem);
   const capSec = $("caption-secondary");
   if (mainItem) {
     const kind = mainItem.source_kind || mainItem.channel || "";
     const prefix = kind === "radio" ? "电台：" : kind === "podcast" ? "播客：" : kind === "npc" ? "路人：" : "";
     const { primary, secondary } = pickText(mainItem.original, mainItem.translation);
-    capPri.innerHTML = prefix
-      ? `<span class="caption-prefix ${esc(kind)}">${esc(prefix)}</span>${esc(primary)}`
-      : esc(primary);
-    capSec.textContent = secondary;
+    const label = s.ui_style === "classic" ? prefix : prefix.replace("：", "");
+    replaceMarkup(capPri, prefix
+      ? `<span class="caption-prefix ${esc(kind)}">${esc(label)}</span>${esc(primary)}`
+      : esc(primary));
+    if (capSec.textContent !== secondary) capSec.textContent = secondary;
   } else {
-    capPri.innerHTML = "";
+    replaceMarkup(capPri, "");
     capSec.textContent = "";
   }
 
-  // 4. Standby visibility & status bar
-  const anyContent = !!(mainItem || hasMusic || policeLines.length || hasPoliceCard || hasMajorEvent);
-  $("standby").classList.toggle("hidden", anyContent);
-  renderStatus();
+  return !!mainItem;
 }
 
 function renderStatus() {
@@ -694,8 +724,15 @@ function syncControlsFromSettings() {
     const val = String(s[key]);
     seg.querySelectorAll("button").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.val === val);
+      btn.setAttribute("aria-pressed", String(btn.dataset.val === val));
     });
   });
+  const profiles = {
+    precision: "沿用原引擎的扫描与确认规则。",
+    balanced: "实验模式 · 有声音时按需加扫，最快每 250 ms 一次。强匹配经分段复核可提前显示。",
+    fast: "实验模式 · 最快每 125 ms 加扫，多声道可补查前置左右声道。CPU 占用和误报风险可能增加。"
+  };
+  $("profile-hint").textContent = profiles[s.recognition_profile] + " 切档会重新加载字幕库。";
   $("rng-offset").value = String(s.offset_ms || 0);
   $("offset-val").textContent = `${s.offset_ms > 0 ? "+" : ""}${s.offset_ms || 0} ms`;
   if ($("rng-cap-offset")) {
@@ -786,17 +823,37 @@ function bindHistoryCopy(box) {
 bindHistoryCopy($("history-list"));
 bindHistoryCopy($("mc-history-list"));
 
-async function patchSettings(patch) {
+function settingsError(message = "") {
+  $("settings-error").textContent = message;
+  $("settings-error").hidden = !message;
+}
+
+async function postJson(path, payload = {}) {
+  const response = await fetch(path, {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload)
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.detail || "操作失败");
+  return result;
+}
+
+let settingsPending = Promise.resolve();
+function patchSettings(patch) {
+  const previous = { ...state.settings };
   Object.assign(state.settings, patch);
   syncControlsFromSettings();
   renderAll();
-  try {
-    await fetch("/api/settings", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(patch)
-    });
-  } catch (_) {}
+  settingsError();
+  settingsPending = settingsPending.then(() => postJson("/api/settings", patch)).catch((err) => {
+    for (const key of Object.keys(patch)) {
+      if (state.settings[key] === patch[key]) state.settings[key] = previous[key];
+    }
+    syncControlsFromSettings();
+    renderAll();
+    settingsError("设置保存失败 · " + err.message);
+  });
+  return settingsPending;
 }
 
 async function loadDevices() {
@@ -812,7 +869,9 @@ async function loadDevices() {
     if (data.active_device_index != null) {
       sel.value = String(data.active_device_index);
     }
-  } catch (_) {}
+  } catch (err) {
+    settingsError("无法获取音频设备 · " + err.message);
+  }
 }
 
 function updateMeter(rms, dbfs) {
@@ -963,11 +1022,18 @@ $("btn-refresh-dev").onclick = loadDevices;
 $("sel-device").onchange = async (e) => {
   const idx = Number(e.target.value);
   if (!isNaN(idx)) {
-    await fetch("/api/device", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ device_index: idx })
-    });
+    const select = e.target;
+    select.disabled = true;
+    settingsError();
+    try {
+      await settingsPending;
+      await postJson("/api/device", { device_index: idx });
+    } catch (err) {
+      settingsError(err.message);
+      select.value = String(state.active_device_index ?? "");
+    } finally {
+      select.disabled = false;
+    }
   }
 };
 
@@ -977,6 +1043,7 @@ document.querySelectorAll(".seg[data-seg]").forEach((seg) => {
     btn.onclick = () => {
       const raw = btn.dataset.val;
       const val = (key === "size_preset" || key === "police_display_mode") ? Number(raw) : raw;
+      if (key === "recognition_profile" && val === state.settings[key]) return;
       patchSettings({ [key]: val });
     };
   });
@@ -1003,21 +1070,30 @@ document.addEventListener("keydown", (e) => {
 
 // WebSocket connection with auto-reconnect
 let ws;
+let lastMessageAt = 0;
+function clearLiveHud() {
+  state.caption = state.music = state.police = null;
+  updateMeter(0, -96);
+  renderAll();
+}
 function connectWs() {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  ws = new WebSocket(`${proto}//${location.host}/ws`);
+  const query = urlTheme === "transparent" ? "?meter=0" : "";
+  ws = new WebSocket(`${proto}//${location.host}/ws${query}`);
   ws.onopen = () => {
     state.wsConnected = true;
+    lastMessageAt = performance.now();
     showTvDisconnectBadge(false);
     renderStatus();
   };
   ws.onclose = () => {
     state.wsConnected = false;
     showTvDisconnectBadge(true);
-    renderStatus();
+    clearLiveHud();
     setTimeout(connectWs, 1200);
   };
   ws.onmessage = (ev) => {
+    lastMessageAt = performance.now();
     let msg;
     try { msg = JSON.parse(ev.data); } catch { return; }
     switch (msg.type) {
@@ -1057,21 +1133,21 @@ function connectWs() {
           if (state.history.length > 150) state.history = state.history.slice(-150);
           if ($("drawer-history").classList.contains("open") || window.innerWidth <= 720) renderHistory();
         }
-        renderAll();
+        renderAll("caption");
         break;
       case "music":
         state.music = msg.music || null;
         if (msg.clock_s) state.clock_s = msg.clock_s;
-        renderAll();
+        renderAll("music");
         break;
       case "police":
         state.police = msg.status || null;
         if (msg.clock_s) state.clock_s = msg.clock_s;
-        renderAll();
+        renderAll("police");
         break;
       case "clock":
         if (msg.clock_s) state.clock_s = msg.clock_s;
-        if (state.police || state.demo) renderAll();
+        if (state.police || state.demo) renderAll("police");
         break;
       case "clear":
         state.caption = null;
@@ -1086,6 +1162,7 @@ function connectWs() {
       case "device_changed":
         state.active_device_index = msg.device_index;
         state.active_device_name = msg.device_name || "";
+        $("sel-device").value = String(msg.device_index);
         state.audio_error = "";
         renderStatus();
         break;
@@ -1108,10 +1185,54 @@ function connectWs() {
   };
 }
 
-setInterval(() => {
+if (!stylePreview) setInterval(() => {
+  if (state.wsConnected && performance.now() - lastMessageAt > 6500) {
+    // A lost Wi-Fi link can leave a TCP connection half-open for a long time.
+    const stale = ws;
+    stale.onmessage = stale.onclose = null;
+    stale.close();
+    state.wsConnected = false;
+    showTvDisconnectBadge(true);
+    clearLiveHud();
+    connectWs();
+  }
   if (state.demo) renderAll();
 }, 1000);
 
+// Style previews use the real HUD renderer with fixed sample data. They never
+// subscribe to the live service or attach an audio device.
+if (stylePreview) {
+  document.body.inert = true;
+  document.body.classList.add("sample");
+  state.settings.ui_style = urlParams.get("preview");
+  state.settings.reduced_motion = true;
+  state.wsConnected = true;
+  state.active_device_name = "HDMI · 48 kHz / 6 声道";
+  state.resource_status = { stage: "ready", message: "4 类字幕库已就绪" };
+  const sample = getDemoPayload();
+  state.clock_s = sample.clock_s;
+  state.police = { visual: sample.police.visual, search: sample.police.search,
+    wantedStyle: sample.police.wantedStyle, location: sample.police.location, mobility: sample.police.mobility };
+  state.caption = { channels: [
+    { source_kind: "radio", translation: "夜幕降临，海滨大道的好戏才刚刚开始。", original: "Night falls, and Ocean Drive is just getting started." },
+    { source_kind: "police", speaker_role: "dispatcher", translation: "各单位注意，目标正沿海岸向北行驶。", original: "All units, heading north along the coast." }
+  ] };
+  state.music = { title: "After the Rain", artist: "Sol Mar", current_index: 1, cues: [
+    { index: 0, translation: "雨停在街角", original: "The rain stops at the corner" },
+    { index: 1, translation: "霓虹落进海里", original: "Neon spills into the sea" },
+    { index: 2, translation: "我们一路向南", original: "We keep driving south" }
+  ] };
+  state.history = [
+    { time: "21:08:19", kind: "npc", translation: "嘿，今晚去码头吗？", original: "Hey, are we going to the pier tonight?" },
+    { time: "21:08:25", kind: "police", ...state.caption.channels[1] },
+    { time: "21:08:32", kind: "radio", ...state.caption.channels[0] }
+  ];
+  $("mc-tv-state").textContent = "运行中";
+  $("sel-device").innerHTML = "<option>HDMI · 48 kHz / 6 声道</option>";
+  updateMeter(.12, -18.4);
+  renderHistory();
+  if (urlParams.get("view") === "settings") $("drawer-settings").classList.add("open");
+}
 syncControlsFromSettings();
 renderAll();
-connectWs();
+if (!stylePreview) connectWs();

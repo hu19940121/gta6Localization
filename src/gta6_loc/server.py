@@ -5,24 +5,27 @@ from __future__ import annotations
 import asyncio
 from collections import deque
 from contextlib import asynccontextmanager
-from dataclasses import asdict
+from dataclasses import asdict, replace
+import json
 import os
 from pathlib import Path
 import time
-from typing import Any
+from typing import Any, Literal
 
-from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+from fastapi import FastAPI, HTTPException, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .audio import (
+    AudioDeviceInfo,
     MultichannelAudioCapture,
     PcmFormat,
     get_default_device_index,
     list_audio_devices,
     qpc_clock_us,
 )
+from . import __version__
 from .config import GAMESUB_DIR, UserSettings, load_settings, save_settings
 from .tv_hud import control_tv_hud
 from .worker import GameSubWorkerBridge
@@ -35,8 +38,10 @@ class SettingsPatch(BaseModel):
     language: str | None = None
     display_mode: str | None = None
     offset_ms: int | None = None
+    recognition_profile: Literal["precision", "balanced", "fast"] | None = None
     npc_mode: str | None = None
     size_preset: int | None = None
+    ui_style: Literal["classic", "coast", "cinema", "grid"] | None = None
     theme: str | None = None
     radio_enabled: bool | None = None
     npc_enabled: bool | None = None
@@ -64,17 +69,46 @@ class TvHudRequest(BaseModel):
     tv_ip: str | None = None
 
 
+def channel_profiles() -> list[dict[str, Any]]:
+    profiles = []
+    try:
+        manifest = json.loads((GAMESUB_DIR / "resources.json").read_text(encoding="utf-8"))
+        for resource in manifest["resources"]:
+            if not resource.get("enabled", True):
+                continue
+            row = {"id": resource["id"]}
+            try:
+                config = json.loads((GAMESUB_DIR / resource["config"]).read_text(encoding="utf-8"))
+                row.update(interval_ms=round(1000 * config["interval"]), warmup_ms=round(1000 * config["warmup"]))
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+            profiles.append(row)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return profiles
+
+
 class LocalizationRuntime:
     def __init__(self) -> None:
         self.settings: UserSettings = load_settings()
         self.loop: asyncio.AbstractEventLoop | None = None
-        self.clients: set[WebSocket] = set()
+        self.clients: dict[WebSocket, asyncio.Queue[str]] = {}
+        self.control_lock = asyncio.Lock()
+        self.started_at = time.monotonic()
+        self.restarts = 0
+        self._retries: deque[float] = deque()
+        self._retry_at = 0.0
+        self._recovery_task: asyncio.Task[None] | None = None
+        self._audio_retry_at = 0.0
+        self.log: deque[dict[str, str]] = deque(maxlen=80)
+        self.profiles = channel_profiles()
         self.history: deque[dict[str, Any]] = deque(maxlen=150)
-        self._last_history_keys: set[str] = set()
+        self._last_history_keys: dict[str, None] = {}
         self._history_seq = 0
 
         self.paused = False
         self.active_device_index: int | None = None
+        self.active_device_key = ""
         self.active_device_name: str = ""
         self.active_format: dict[str, Any] | None = None
         self.audio_error: str = ""
@@ -87,6 +121,7 @@ class LocalizationRuntime:
             GAMESUB_DIR,
             language=self.settings.language,
             offset_ms=self.settings.offset_ms,
+            recognition_profile=self.settings.recognition_profile,
             npc_mode=self.settings.npc_mode,
             police_fast_scan=self.settings.police_fast_scan,
             media_stereo_filter=self.settings.media_stereo_filter,
@@ -96,17 +131,9 @@ class LocalizationRuntime:
 
     async def start(self) -> None:
         self.loop = asyncio.get_running_loop()
-        self.worker.start()
-
-        devices = list_audio_devices()
-        chosen = self.settings.device_index
-        if chosen is None or not any(d.index == chosen for d in devices):
-            chosen = get_default_device_index()
-        if chosen is not None:
-            self.start_capture(chosen)
-        else:
-            self.audio_error = "未检测到可用的 Windows 音频设备"
-            print(f"[Audio] {self.audio_error}", flush=True)
+        self.started_at = time.monotonic()
+        await asyncio.to_thread(self.worker.start)
+        await self.reconnect_audio()
 
         self._housekeeper_task = asyncio.create_task(self._housekeeper())
 
@@ -117,30 +144,49 @@ class LocalizationRuntime:
                 await self._housekeeper_task
             except asyncio.CancelledError:
                 pass
+        if self._recovery_task:
+            try:
+                await self._recovery_task
+            except Exception as exc:
+                self.note(f"关闭时恢复任务失败 · {exc}")
         if self.capture:
-            self.capture.stop()
+            await asyncio.to_thread(self.capture.stop)
             self.capture = None
-        self.worker.stop()
+        await asyncio.to_thread(self.worker.stop)
+
+    def note(self, message: str) -> None:
+        self.log.append({"time": time.strftime("%H:%M:%S"), "message": message})
 
     def _schedule_broadcast(self, message: dict[str, Any]) -> None:
-        loop = self.loop
-        if loop and not loop.is_closed():
+        if self.loop and not self.loop.is_closed():
             try:
-                loop.call_soon_threadsafe(asyncio.create_task, self.broadcast(message))
+                self.loop.call_soon_threadsafe(self.broadcast, message)
             except RuntimeError:
                 pass
 
-    async def broadcast(self, message: dict[str, Any]) -> None:
+    def broadcast(self, message: dict[str, Any]) -> None:
+        # Only the event loop mutates history and queues. Each socket has one writer.
+        kind = message["type"]
+        if kind == "caption":
+            added = self._record_history(message.get("caption"))
+            if added:
+                message = {**message, "history_added": added}
+        elif kind == "resource_status":
+            self.note(message["status"]["message"])
+        elif kind == "audio_error":
+            self.note(message["message"])
         if not self.clients:
             return
-        dead: list[WebSocket] = []
-        for ws in list(self.clients):
-            try:
-                await ws.send_json(message)
-            except Exception:
-                dead.append(ws)
-        for ws in dead:
-            self.clients.discard(ws)
+        data = json.dumps(message, ensure_ascii=False, separators=(",", ":"))
+        for ws, outbox in list(self.clients.items()):
+            if kind == "meter" and (outbox.qsize() > 1 or ws.query_params.get("meter") == "0"):
+                continue
+            if outbox.full():
+                # Reconnect for a fresh snapshot rather than replaying stale captions.
+                del self.clients[ws]
+                asyncio.create_task(ws.close(code=1013))
+            else:
+                outbox.put_nowait(data)
 
     def _record_history(self, caption: dict[str, Any] | None) -> list[dict[str, Any]]:
         if not caption:
@@ -159,9 +205,9 @@ class LocalizationRuntime:
             dedup_key = f"{kind}|{item.get('audio_id','')}|{item.get('presentation_id','')}|{tr}|{src}"
             if dedup_key in self._last_history_keys:
                 continue
-            self._last_history_keys.add(dedup_key)
+            self._last_history_keys[dedup_key] = None
             if len(self._last_history_keys) > 400:
-                self._last_history_keys = set(list(self._last_history_keys)[-200:])
+                del self._last_history_keys[next(iter(self._last_history_keys))]
             self._history_seq += 1
             entry = {
                 "id": self._history_seq,
@@ -176,10 +222,6 @@ class LocalizationRuntime:
         return added
 
     def _on_worker_event(self, ev: dict[str, Any]) -> None:
-        if ev.get("type") == "caption":
-            added = self._record_history(ev.get("caption"))
-            if added:
-                ev = {**ev, "history_added": added}
         self._schedule_broadcast(ev)
 
     def _on_pcm(
@@ -238,39 +280,122 @@ class LocalizationRuntime:
         print(f"[Audio] {message}", flush=True)
         self._schedule_broadcast({"type": "audio_error", "message": message})
 
-    def start_capture(self, device_index: int) -> None:
-        if self.capture:
-            self.capture.stop()
-            self.capture = None
-        self.audio_error = ""
-        self.active_format = None
-        devices = list_audio_devices()
-        matched = next((d for d in devices if d.index == device_index), None)
-        self.active_device_index = device_index
-        self.active_device_name = matched.name if matched else f"Device #{device_index}"
-        self.worker.reset_stream()
+    async def reconnect_audio(self) -> bool:
+        try:
+            devices = await asyncio.to_thread(list_audio_devices)
+            key = self.settings.device_key
+            chosen = next((d for d in devices if d.index == self.settings.device_index and
+                           (not key or d.key == key)), None)
+            if key and chosen is None:
+                chosen = next((d for d in devices if d.key == key), None)
+                if chosen is None:
+                    raise OSError("原采集设备未连接，请重新接入或手动选择")
+            if chosen is None:
+                default = get_default_device_index(devices)
+                chosen = next((d for d in devices if d.index == default), None)
+            if chosen is None:
+                raise OSError("未检测到可用的 Windows 音频设备")
+            await self.start_capture(chosen)
+            return True
+        except (OSError, ValueError, RuntimeError) as exc:
+            self._audio_retry_at = time.monotonic() + 10
+            if self.capture and not self.capture.error and not self.audio_error:
+                self.note(f"重连失败，保留原设备 · {exc}")
+                raise
+            if str(exc) != self.audio_error:
+                self._on_audio_error(str(exc))
+            return False
 
-        self.capture = MultichannelAudioCapture(
-            device_index=device_index,
-            on_pcm=self._on_pcm,
-            on_idle=self._on_audio_idle,
-            on_error=self._on_audio_error,
+    async def start_capture(self, device: AudioDeviceInfo, *, persist: bool = False) -> None:
+        candidate = MultichannelAudioCapture(
+            device_index=device.index, on_pcm=self._on_pcm,
+            on_idle=self._on_audio_idle, on_error=self._on_audio_error,
         )
-        self.capture.start()
-        print(
-            f"[Audio] 已连接设备 #{device_index}: {self.active_device_name}"
-            + (f" ({matched.sample_rate}Hz, {matched.channels}ch)" if matched else ""),
-            flush=True,
-        )
+        candidate.start()
+        try:
+            await asyncio.to_thread(candidate.wait_open)
+            if candidate.device_name != device.name:
+                raise OSError("音频设备列表已变化，请刷新后重试")
+            # Keep the current stream/settings intact if the new profile cannot be saved.
+            settings = replace(self.settings, device_offsets=self.settings.device_offsets.copy())
+            default = 0 if settings.device_key or settings.device_offsets else settings.offset_ms
+            settings.offset_ms = settings.device_offsets.get(device.key, default)
+            if persist or settings.device_index is not None or settings.device_key:
+                settings.device_key = device.key
+                settings.device_index = device.index
+            settings.device_offsets[device.key] = settings.offset_ms
+            if persist:
+                await asyncio.to_thread(save_settings, settings)
+        except BaseException:
+            await asyncio.to_thread(candidate.stop)
+            raise
+
+        if self.capture:
+            await asyncio.to_thread(self.capture.stop)
+        self.capture = candidate
+        self.audio_error = ""
+        self._last_pcm_ts = 0
+        self.active_device_index = device.index
+        self.active_device_name = device.name
+        self.active_device_key = device.key
+        self.active_format = asdict(candidate.pcm_format) if candidate.pcm_format else None
+        self.settings = settings
+        self.worker.update_runtime_config(offset_ms=settings.offset_ms)
+        self.worker.reset_stream()
+        candidate.activate()
+        self.note(f"已连接音频设备 #{device.index}")
+        self.broadcast({"type": "device_changed", "device_index": device.index, "device_name": device.name})
+        self.broadcast({"type": "settings", "settings": settings.to_dict()})
+
+    async def restart_worker(self, reason: str) -> None:
+        self.note("重启识别引擎 · " + reason)
+        self.restarts += 1
+        await asyncio.to_thread(self.worker.start)
+        self._retry_at = time.monotonic() + 3
+
+    async def recover(self) -> None:
+        async with self.control_lock:
+            now = time.monotonic()
+            while self._retries and now - self._retries[0] > 120:
+                self._retries.popleft()
+            reason = self.worker.failure_reason()
+            if reason and now >= self._retry_at and len(self._retries) < 3:
+                self._retries.append(now)
+                await self.restart_worker(reason)
+            elif reason and len(self._retries) >= 3:
+                self._retry_at = self._retries[0] + 120
+            if self.audio_error and time.monotonic() >= self._audio_retry_at:
+                await self.reconnect_audio()
+
+    def diagnostics(self) -> dict[str, Any]:
+        capture = self.capture
+        worker = self.worker
+        now = time.monotonic()
+        return {
+            "version": __version__, "uptime_s": int(now - self.started_at), "clients": len(self.clients),
+            "format": self.active_format, "audio_error": self.audio_error,
+            "queue_ms": round(capture.queue_ms, 1) if capture else None,
+            "dropped_blocks": capture.dropped_blocks if capture else 0,
+            "sanitized_blocks": capture.sanitized_blocks if capture else 0,
+            "worker_dropped_frames": worker.dropped_frames,
+            "in_flight_bytes": worker.in_flight_bytes,
+            "credit_wait_ms": round((now - worker.last_credit_ts) * 1000) if worker.in_flight_bytes else 0,
+            "caption_age_ms": worker.last_caption_age_ms,
+            "recognition": worker.metrics,
+            "restarts": self.restarts, "failure": worker.failure_reason(),
+            "resources": worker.resource_status, "profiles": self.profiles, "events": list(self.log),
+        }
 
     def apply_settings(self, patch: dict[str, Any]) -> UserSettings:
-        for key, value in patch.items():
-            if value is not None and hasattr(self.settings, key):
-                setattr(self.settings, key, value)
-        self.settings.sanitized()
-        save_settings(self.settings)
+        updated = replace(self.settings, **patch).sanitized()
+        key = self.active_device_key or updated.device_key
+        if key:
+            updated.device_offsets[key] = updated.offset_ms
+        save_settings(updated)
+        self.settings = updated
 
         self.worker.update_runtime_config(
+            recognition_profile=self.settings.recognition_profile,
             offset_ms=self.settings.offset_ms,
             npc_mode=self.settings.npc_mode,
             language=self.settings.language,
@@ -297,15 +422,29 @@ class LocalizationRuntime:
         }
 
     async def _housekeeper(self) -> None:
-        last_police_tick = 0.0
+        last_police_tick = last_heartbeat = 0.0
         while True:
             await asyncio.sleep(0.08)
-            for ev in self.worker.prune_expired():
-                await self.broadcast(ev)
             now = time.monotonic()
+            if self._recovery_task and self._recovery_task.done():
+                try:
+                    self._recovery_task.result()
+                except Exception as exc:
+                    self.note(f"自动恢复失败 · {exc}")
+                self._recovery_task = None
+            if self._recovery_task is None and (
+                (self.audio_error and now >= self._audio_retry_at) or
+                (now >= self._retry_at and self.worker.failure_reason())
+            ):
+                self._recovery_task = asyncio.create_task(self.recover())
+            if now - last_heartbeat >= 2:
+                last_heartbeat = now
+                self.broadcast({"type": "heartbeat"})
+            for ev in self.worker.prune_expired():
+                self.broadcast(ev)
             if self.worker.active_police is not None and now - last_police_tick >= 0.5:
                 last_police_tick = now
-                await self.broadcast({"type": "clock", "clock_s": qpc_clock_us() / 1_000_000.0})
+                self.broadcast({"type": "clock", "clock_s": qpc_clock_us() / 1_000_000.0})
 
 
 runtime = LocalizationRuntime()
@@ -320,7 +459,7 @@ async def lifespan(_app: FastAPI):
         await runtime.stop()
 
 
-app = FastAPI(title="GTA 6 Offline Localization HUD", lifespan=lifespan)
+app = FastAPI(title="GTA 6 Offline Localization HUD", version=__version__, lifespan=lifespan)
 
 if FONTS_DIR.is_dir():
     app.mount("/fonts", StaticFiles(directory=str(FONTS_DIR)), name="fonts")
@@ -331,6 +470,7 @@ async def index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-store"})
 
 
+@app.get("/hud.css", include_in_schema=False)
 @app.get("/static/hud.css")
 async def static_css() -> FileResponse:
     return FileResponse(
@@ -340,6 +480,7 @@ async def static_css() -> FileResponse:
     )
 
 
+@app.get("/app.js", include_in_schema=False)
 @app.get("/static/app.js")
 async def static_js() -> FileResponse:
     return FileResponse(
@@ -349,10 +490,28 @@ async def static_js() -> FileResponse:
     )
 
 
+@app.get("/diagnostics.js", include_in_schema=False)
+@app.get("/static/diagnostics.js")
+async def diagnostics_js() -> FileResponse:
+    return FileResponse(STATIC_DIR / "diagnostics.js", media_type="application/javascript",
+                        headers={"Cache-Control": "no-store"})
+
+
+@app.get("/skins.css", include_in_schema=False)
+@app.get("/static/skins.css", include_in_schema=False)
+async def skins_css() -> FileResponse:
+    return FileResponse(STATIC_DIR / "skins.css", headers={"Cache-Control": "no-store"})
+
+
+# The comparison page also opens directly from the project folder while offline.
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
 @app.get("/api/devices")
 async def api_devices() -> dict[str, Any]:
+    devices = await asyncio.to_thread(list_audio_devices)
     return {
-        "devices": [asdict(d) for d in list_audio_devices()],
+        "devices": [asdict(d) for d in devices],
         "active_device_index": runtime.active_device_index,
         "active_device_name": runtime.active_device_name,
     }
@@ -360,17 +519,40 @@ async def api_devices() -> dict[str, Any]:
 
 @app.post("/api/device")
 async def api_switch_device(req: DeviceSwitchRequest) -> dict[str, Any]:
-    runtime.settings.device_index = req.device_index
-    save_settings(runtime.settings)
-    runtime.start_capture(req.device_index)
-    await runtime.broadcast(
-        {
-            "type": "device_changed",
-            "device_index": runtime.active_device_index,
-            "device_name": runtime.active_device_name,
-        }
-    )
+    async with runtime.control_lock:
+        devices = await asyncio.to_thread(list_audio_devices)
+        device = next((d for d in devices if d.index == req.device_index), None)
+        if device is None:
+            raise HTTPException(404, "采集设备不存在，请刷新后重试")
+        try:
+            await runtime.start_capture(device, persist=True)
+        except (OSError, RuntimeError) as exc:
+            raise HTTPException(409, str(exc)) from exc
     return {"ok": True, "device_index": runtime.active_device_index, "device_name": runtime.active_device_name}
+
+
+@app.get("/api/diagnostics")
+async def api_diagnostics() -> dict[str, Any]:
+    return runtime.diagnostics()
+
+
+@app.post("/api/restart")
+async def api_restart() -> dict[str, bool]:
+    async with runtime.control_lock:
+        runtime._retries.clear()
+        await runtime.restart_worker("手动")
+    return {"ok": True}
+
+
+@app.post("/api/reconnect")
+async def api_reconnect() -> dict[str, bool]:
+    async with runtime.control_lock:
+        try:
+            if not await runtime.reconnect_audio():
+                raise HTTPException(409, runtime.audio_error)
+        except (OSError, ValueError, RuntimeError) as exc:
+            raise HTTPException(409, str(exc)) from exc
+    return {"ok": True}
 
 
 @app.get("/api/state")
@@ -380,23 +562,26 @@ async def api_state() -> dict[str, Any]:
 
 @app.post("/api/settings")
 async def api_update_settings(patch: SettingsPatch) -> dict[str, Any]:
-    updated = runtime.apply_settings(patch.model_dump(exclude_none=True))
-    await runtime.broadcast({"type": "settings", "settings": updated.to_dict()})
+    async with runtime.control_lock:
+        updated = await asyncio.to_thread(runtime.apply_settings, patch.model_dump(exclude_none=True))
+    runtime.broadcast({"type": "settings", "settings": updated.to_dict()})
     return {"ok": True, "settings": updated.to_dict()}
 
 
 @app.post("/api/pause")
 async def api_toggle_pause() -> dict[str, Any]:
-    runtime.paused = not runtime.paused
-    if runtime.paused:
-        runtime.worker.reset_stream()
-    await runtime.broadcast({"type": "paused", "paused": runtime.paused})
+    async with runtime.control_lock:
+        runtime.paused = not runtime.paused
+        if runtime.paused:
+            runtime.worker.reset_stream()
+    runtime.broadcast({"type": "paused", "paused": runtime.paused})
     return {"ok": True, "paused": runtime.paused}
 
 
 @app.post("/api/reset")
 async def api_reset() -> dict[str, Any]:
-    runtime.worker.reset_stream()
+    async with runtime.control_lock:
+        runtime.worker.reset_stream()
     return {"ok": True}
 
 
@@ -404,7 +589,7 @@ async def api_reset() -> dict[str, Any]:
 async def api_clear_history() -> dict[str, Any]:
     runtime.history.clear()
     runtime._last_history_keys.clear()
-    await runtime.broadcast({"type": "history_cleared"})
+    runtime.broadcast({"type": "history_cleared"})
     return {"ok": True}
 
 
@@ -412,27 +597,45 @@ async def api_clear_history() -> dict[str, Any]:
 async def api_tv_hud(req: TvHudRequest) -> dict[str, Any]:
     tv_ip = (req.tv_ip if req.tv_ip is not None else runtime.settings.tv_ip).strip()
     if tv_ip and tv_ip != runtime.settings.tv_ip:
-        runtime.settings.tv_ip = tv_ip
-        save_settings(runtime.settings)
-        await runtime.broadcast({"type": "settings", "settings": runtime.settings.to_dict()})
+        async with runtime.control_lock:
+            runtime.settings.tv_ip = tv_ip
+            save_settings(runtime.settings)
+        runtime.broadcast({"type": "settings", "settings": runtime.settings.to_dict()})
     active_port = int(os.environ.get("GTA6_LOC_ACTIVE_PORT") or runtime.settings.port)
     result = await asyncio.to_thread(control_tv_hud, req.action, tv_ip, active_port)
-    await runtime.broadcast({"type": "tv_hud_status", "status": result})
+    runtime.broadcast({"type": "tv_hud_status", "status": result})
     return result
 
 
 @app.websocket("/ws")
 async def ws_endpoint(ws: WebSocket) -> None:
     await ws.accept()
-    runtime.clients.add(ws)
-    try:
-        await ws.send_json(runtime.snapshot())
+    outbox: asyncio.Queue[str] = asyncio.Queue(maxsize=32)
+    runtime.clients[ws] = outbox
+    outbox.put_nowait(json.dumps(runtime.snapshot(), ensure_ascii=False))
+
+    async def write_messages() -> None:
+        while ws in runtime.clients:
+            data = await outbox.get()
+            await asyncio.wait_for(ws.send_text(data), timeout=3)
+
+    async def read_messages() -> None:
         while True:
-            # Keepalive / future client commands
             await ws.receive_text()
-    except WebSocketDisconnect:
-        pass
-    except Exception:
+
+    tasks = [asyncio.create_task(write_messages()), asyncio.create_task(read_messages())]
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
+    except (WebSocketDisconnect, OSError, RuntimeError, TimeoutError):
         pass
     finally:
-        runtime.clients.discard(ws)
+        runtime.clients.pop(ws, None)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
+        try:
+            await ws.close()
+        except (RuntimeError, OSError, WebSocketDisconnect):
+            pass

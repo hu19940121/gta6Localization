@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>GameSub · 界面风格对比</title>
+<style>
+* { box-sizing:border-box }
+body { --a:#ff88b7; --b:#69e7db; margin:0; color:#f7f7fa; background:#0c0d11;
+  font:14px/1.5 "Segoe UI","Microsoft YaHei UI",sans-serif; color-scheme:dark }
+body[data-skin="cinema"] { --a:#ecc387; --b:#fff4de; background:#12110f }
+body[data-skin="grid"] { --a:#d1fd4c; --b:#65ddff; background:#0d1113 }
+body[data-skin="classic"] { --a:#d4dae2; --b:#adbbd3 }
+main { width:min(94%,1850px); margin:auto; padding:26px 0 24px }
+header,nav,.caption,footer,.controls,.brand { display:flex; align-items:center }
+header,.caption,footer { justify-content:space-between; flex-wrap:wrap; gap:14px }
+.brand { gap:13px }
+.brand strong { font:bold italic 26px "Segoe UI",sans-serif; letter-spacing:-1px }
+.brand span { color:#afb1bd; font-size:13px; border-left:1px solid #ffffff35; padding-left:14px; letter-spacing:.12em }
+svg { color:var(--a) }
+nav,.controls { gap:5px }
+button { border:1px solid #ffffff1f; background:#ffffff04; padding:10px 18px; color:#d9d9df;
+  font:500 14px "Microsoft YaHei UI",sans-serif; cursor:pointer; border-radius:7px }
+button:hover { background:#ffffff10 }
+button:focus-visible { outline:2px solid var(--a) }
+button[aria-pressed="true"] { color:#111216; background:var(--a); border-color:var(--a); font-weight:700 }
+button i { font:600 12px Consolas,monospace; opacity:.78; margin-right:9px }
+.caption { margin:30px 0 13px }
+h1 { font-size:clamp(24px,2vw,36px); margin:0; letter-spacing:.06em; line-height:1.2 }
+h1 span { display:inline-block; vertical-align:middle; color:var(--a); font:600 13px Consolas,monospace; letter-spacing:.12em; margin-left:18px }
+.views { display:grid; grid-template-columns:1fr .25993fr; gap:1.6%; align-items:start }
+article { position:relative; overflow:hidden; border-radius:14px; outline:1px solid #ffffff23;
+  background:#161922; box-shadow:0 15px 48px #0003 }
+#tv { aspect-ratio:16/9; background:url("ocean-drive.png") center/cover }
+#phone { aspect-ratio:390/844; }
+iframe { display:block; border:0; position:absolute; inset:0; transform-origin:top left; pointer-events:none; }
+.controls button { background:none; font-size:13px; padding:6px 12px; color:#a2a6b1; border:0 }
+.controls button[aria-pressed="true"] { background:#ffffff13; color:var(--b) }
+footer { color:#9fa2ac; margin-top:22px; font-size:13px }
+#desc { color:#e0e1e6; font-size:15px }
+#desc::before { content:""; display:inline-block; width:7px; height:7px; border-radius:50%; margin:0 10px 2px 1px; background:var(--a) }
+@media(max-width:950px) {
+  main { width:94%; padding-top:16px }
+  nav { width:100% }
+  nav button { flex:auto; padding:9px 2px; font-size:13px }
+  .caption { margin-top:22px }
+  h1 span, button i { display:none }
+  .views { display:flex; flex-direction:column; gap:20px }
+  #tv { width:100% }
+  #phone { width:min(100%,390px); margin:auto }
+  .controls button { padding-inline:8px }
+}
+@media(max-width:480px) {
+  h1 { font-size:20px }
+  #desc { font-size:13px }
+  header,footer { gap:9px }
+  .brand strong { font-size:21px }
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="brand">
+    <svg width="30" height="26" viewBox="0 0 30 26" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round">
+      <path d="M3 12v3m6-9v14M15 2v22m6-17v12m6-8v4"/>
+    </svg>
+    <strong>GameSub</strong><span>界面风格对比</span>
+  </div>
+  <nav aria-label="选择风格">
+    <button data-skin="coast"><i>A</i>霓虹海岸</button>
+    <button data-skin="cinema"><i>B</i>午夜放映</button>
+    <button data-skin="grid"><i>C</i>竞速电讯</button>
+    <button data-skin="classic">原版</button>
+  </nav>
+</header>
+<div class="caption">
+  <h1 aria-live="polite"><b></b><span></span></h1>
+  <div class="controls" aria-label="手机界面">
+    <button data-view="remote">手机遥控</button>
+    <button data-view="settings">设置面板</button>
+  </div>
+</div>
+<div class="views">
+  <article id="tv"><iframe title="电视 HUD 模拟画面" width="1920" height="1080" tabindex="-1"></iframe></article>
+  <article id="phone"><iframe title="手机模拟画面" width="390" height="844" tabindex="-1"></iframe></article>
+</div>
+<footer>
+  <span id="desc"></span>
+  <span>仅供预览 · 在「设置 → 界面风格」中应用</span>
+</footer>
+</main>
+<script>
+const styles = {
+  coast:["霓虹海岸","OCEAN DRIVE","粉色电台标签、青绿歌词与唱片图案，适合夜间巡游。"],
+  cinema:["午夜放映","AFTER HOURS","暖白衬线字、淡金细线与渐隐底板，把画面留给剧情。"],
+  grid:["竞速电讯","PIT LANE","荧光黄、切角面板与左对齐字幕，在复杂画面中突出信息。"],
+  classic:["原版","ORIGINAL","保留熟悉的黑边字幕、紧凑警频与原版手机布局。"]
+};
+const tv = document.querySelector("#tv iframe");
+const phone = document.querySelector("#phone iframe");
+const query = new URLSearchParams(location.search);
+const keys = Object.keys(styles);
+let selected = keys.includes(query.get("skin")) ? query.get("skin") : keys[0];
+let view = query.get("view") === "settings" ? "settings" : "remote";
+function fit() {
+  for (const el of [tv,phone]) el.style.transform="scale(" + (el.parentElement.getBoundingClientRect().width / Number(el.width)) + ")";
+}
+function show() {
+  document.body.dataset.skin = selected;
+  const [title, en, desc] = styles[selected];
+  document.querySelector("h1 b").textContent=title;
+  document.querySelector("h1 span").textContent=en;
+  document.querySelector("#desc").textContent=desc;
+  for (const b of document.querySelectorAll("button")) {
+    b.setAttribute("aria-pressed",String(b.dataset.skin===selected || b.dataset.view===view));
+  }
+  const base="index.html?preview="+selected;
+  if (tv.getAttribute("src")!==base+"&theme=transparent") tv.src=base+"&theme=transparent";
+  phone.src=base+"&view="+view;
+  fit();
+}
+for (const button of document.querySelectorAll("button")) {
+  button.onclick=()=>{selected=button.dataset.skin || selected;view=button.dataset.view || view;show()};
+}
+window.addEventListener("resize",fit);
+window.addEventListener("keydown",event=>{
+  const direction=event.key==="ArrowRight"?1:event.key==="ArrowLeft"?-1:0;
+  if (direction) {
+    selected=keys[(keys.indexOf(selected)+direction+keys.length)%keys.length];
+    show();
+  }
+});
+show();
+</script>
+</body>
+</html>

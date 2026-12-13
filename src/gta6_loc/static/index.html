@@ -4,7 +4,8 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>GTA 6 离线字幕 HUD</title>
-  <link rel="stylesheet" href="/static/hud.css" />
+  <link rel="stylesheet" href="hud.css" />
+  <link rel="stylesheet" href="skins.css" />
 </head>
 <body data-theme="dark" data-size="1">
   <div id="hud">
@@ -63,6 +64,12 @@
 
   <!-- Mobile Companion Remote (shown only on narrow non-transparent mobile screens) -->
   <main id="mobile-companion" aria-label="手机遥控面板">
+    <div class="skin-brand" aria-hidden="true">
+      <svg width="30" height="26" viewBox="0 0 30 26" fill="none" stroke="currentColor" stroke-width="3.4" stroke-linecap="round">
+        <path d="M3 12v3m6-9v14M15 2v22m6-17v12m6-8v4"/>
+      </svg>
+      <strong>GameSub</strong><span>字幕遥控</span>
+    </div>
     <header class="mc-header">
       <div class="mc-status">
         <span id="mc-dot" class="dot"></span>
@@ -143,6 +150,15 @@
     </div>
     <div class="drawer-body">
       <div>
+        <div class="sec-title style-heading">界面风格 <a href="static/styles.html" target="_blank" rel="noopener" id="style-link">对比预览 ↗</a></div>
+        <div class="seg skin-picker" data-seg="ui_style" aria-label="界面风格">
+          <button type="button" data-val="coast">霓虹海岸</button>
+          <button type="button" data-val="cinema">午夜放映</button>
+          <button type="button" data-val="grid">竞速电讯</button>
+          <button type="button" data-val="classic">原版</button>
+        </div>
+      </div>
+      <div>
         <div class="sec-title">音频输入源</div>
         <div class="card-group">
           <div class="field-col">
@@ -172,7 +188,35 @@
               </div>
             </div>
           </div>
+          <div class="field-col">
+            <div class="field-row">
+              <span>识别策略</span>
+              <div class="seg" data-seg="recognition_profile" aria-label="识别策略">
+                <button type="button" data-val="precision">精准</button>
+                <button type="button" data-val="balanced">均衡</button>
+                <button type="button" data-val="fast">极速</button>
+              </div>
+            </div>
+            <div class="diag-caption" id="profile-hint"></div>
+          </div>
           <div id="engine-status-box" class="status-box">正在加载字幕资源…</div>
+          <div id="settings-error" role="alert" hidden></div>
+          <details id="diagnostics">
+            <summary>实时诊断 <span id="diag-version"></span></summary>
+            <div id="diag-health" role="status">正在读取…</div>
+            <dl id="diag-stats"></dl>
+            <div class="diag-caption">本次引擎运行 · 已处理 / 替换 / 额外调度</div>
+            <div id="diag-scans"></div>
+            <div class="diag-caption" id="diag-matches"></div>
+            <div class="diag-caption">资源包标称值 · 扫描间隔 / 预热</div>
+            <div id="diag-channels"></div>
+            <div class="diag-caption">引擎可调整预热和扫描节奏。字幕音频年龄取自最近一次命中的音频时间戳，请求往返含服务端耗时。</div>
+            <div class="diag-actions">
+              <button type="button" class="tb-btn" id="reconnect-audio">重连音频</button>
+              <button type="button" class="tb-btn" id="restart-worker">重启引擎</button>
+              <button type="button" class="tb-btn" id="export-log">导出日志</button>
+            </div>
+          </details>
         </div>
       </div>
 
@@ -253,7 +297,14 @@
                 <button class="tb-btn" id="btn-offset-zero" type="button">归零</button>
               </span>
             </div>
-            <input id="rng-offset" type="range" min="-2000" max="2000" step="50" value="0" />
+            <input id="rng-offset" type="range" min="-5000" max="5000" step="50" value="0" />
+            <div class="diag-actions">
+              <button type="button" class="tb-btn" id="offset-later">延后 50 ms</button>
+              <button type="button" class="tb-btn" id="offset-earlier">提前 50 ms</button>
+              <button type="button" class="tb-btn" id="test-sync">试听校准</button>
+            </div>
+            <div id="sync-marker" aria-live="polite">按采集设备保存 · 字幕偏慢时选提前</div>
+            <div class="diag-caption">试听时对比本机提示音和亮起的字幕。电视、采集卡及首次识别延迟请结合游戏对白微调。</div>
           </div>
         </div>
       </div>
@@ -373,6 +424,7 @@
     <div id="history-list" class="drawer-body"></div>
   </aside>
 
-  <script src="/static/app.js"></script>
+  <script src="app.js"></script>
+  <script src="diagnostics.js"></script>
 </body>
 </html>

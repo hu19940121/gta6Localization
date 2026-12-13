@@ -42,6 +42,10 @@ class AudioDeviceInfo:
     channels: int
     sample_rate: int
 
+    @property
+    def key(self) -> str:
+        return ("loopback:" if self.is_loopback else "input:") + self.name
+
 
 def list_audio_devices() -> list[AudioDeviceInfo]:
     """List Windows WASAPI loopback devices (system/capture playback) and WASAPI inputs."""
@@ -107,8 +111,9 @@ def list_audio_devices() -> list[AudioDeviceInfo]:
     return devices
 
 
-def get_default_device_index() -> int | None:
-    devices = list_audio_devices()
+def get_default_device_index(devices: list[AudioDeviceInfo] | None = None) -> int | None:
+    if devices is None:
+        devices = list_audio_devices()
     for d in devices:
         if d.is_loopback and d.is_default:
             return d.index
@@ -141,7 +146,12 @@ class MultichannelAudioCapture:
         self.on_error = on_error
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
-        self._queue: queue.Queue[tuple[bytes, int, int]] = queue.Queue(maxsize=96)
+        self._queue: queue.Queue[tuple[bytes, int, int]] = queue.Queue(maxsize=12)
+        self._opened = threading.Event()
+        self._activated = threading.Event()
+        self.error = ""
+        self.sanitized_blocks = 0
+        self.queue_ms = 0.0
         self.device_name: str = ""
         self.pcm_format: PcmFormat | None = None
         self.dropped_blocks: int = 0
@@ -153,16 +163,26 @@ class MultichannelAudioCapture:
         self._thread = threading.Thread(target=self._run, name="GameSubAudioCapture", daemon=True)
         self._thread.start()
 
+    def wait_open(self, timeout: float = 4.0) -> None:
+        if not self._opened.wait(timeout):
+            raise TimeoutError("打开音频设备超时")
+        if self.error:
+            raise OSError(self.error)
+
+    def activate(self) -> None:
+        self._activated.set()
+
     def stop(self) -> None:
         self._stop_event.set()
+        self._activated.set()
         if self._thread and self._thread.is_alive():
             self._thread.join(timeout=2.0)
         self._thread = None
 
     def _run(self) -> None:
-        p = pyaudio.PyAudio()
-        stream = None
+        p = stream = None
         try:
+            p = pyaudio.PyAudio()
             dev = p.get_device_info_by_index(self.device_index)
             self.device_name = str(dev["name"])
             src_rate = int(dev["defaultSampleRate"])
@@ -184,7 +204,13 @@ class MultichannelAudioCapture:
                     try:
                         self._queue.put_nowait((in_data, int(frame_count), stamp_us))
                     except queue.Full:
-                        self.dropped_blocks += 1
+                        # One callback producer. Keep the newest audio under backpressure.
+                        try:
+                            self._queue.get_nowait()
+                            self.dropped_blocks += 1
+                        except queue.Empty:
+                            pass
+                        self._queue.put_nowait((in_data, int(frame_count), stamp_us))
                 return (None, pyaudio.paContinue)
 
             stream = p.open(
@@ -195,8 +221,12 @@ class MultichannelAudioCapture:
                 input_device_index=self.device_index,
                 frames_per_buffer=frames_per_buffer,
                 stream_callback=callback,
+                start=False,
             )
             stream.start_stream()
+            self._opened.set()
+            # The old device can continue until the new stream opens successfully.
+            self._activated.wait()
 
             last_end_us: int | None = None
 
@@ -204,10 +234,16 @@ class MultichannelAudioCapture:
                 try:
                     raw, frame_count, captured_end_us = self._queue.get(timeout=0.12)
                 except queue.Empty:
+                    if not stream.is_active():
+                        raise OSError("音频流已停止，正在重新连接")
                     if self.on_idle:
                         self.on_idle()
                     continue
 
+                self.queue_ms = max(0, qpc_clock_us() - captured_end_us) / 1000
+                if self.queue_ms > 240:
+                    self.dropped_blocks += 1
+                    continue
                 samples = np.frombuffer(raw, dtype="<f4")
                 expected_len = frame_count * src_channels
                 if samples.size < expected_len:
@@ -215,14 +251,16 @@ class MultichannelAudioCapture:
                 if samples.size > expected_len:
                     samples = samples[:expected_len]
 
-                if not np.isfinite(samples).all():
+                clean = np.isfinite(samples).all()
+                if not clean:
+                    self.sanitized_blocks += 1
                     samples = np.nan_to_num(samples, nan=0.0, posinf=0.0, neginf=0.0).astype("<f4", copy=False)
 
                 if src_channels > out_channels:
                     samples = samples.reshape(frame_count, src_channels)[:, :out_channels].reshape(-1)
                     payload = np.ascontiguousarray(samples, dtype="<f4").tobytes()
                 else:
-                    payload = raw if samples.size * 4 == len(raw) else samples.tobytes()
+                    payload = raw if clean and samples.size * 4 == len(raw) else samples.tobytes()
 
                 rms = float(np.sqrt(np.mean(samples * samples))) if samples.size else 0.0
                 dbfs = 20.0 * math.log10(max(rms, 1e-6))
@@ -244,13 +282,16 @@ class MultichannelAudioCapture:
                 self.on_pcm(payload, frame_count, playout_us, fmt, rms, dbfs)
 
         except Exception as exc:
-            if self.on_error:
-                self.on_error(f"音频采集出错: {exc}")
+            self.error = f"音频采集出错: {exc}"
+            if self._activated.is_set() and not self._stop_event.is_set() and self.on_error:
+                self.on_error(self.error)
         finally:
+            self._opened.set()
             if stream is not None:
                 try:
                     stream.stop_stream()
                     stream.close()
                 except Exception:
                     pass
-            p.terminate()
+            if p is not None:
+                p.terminate()

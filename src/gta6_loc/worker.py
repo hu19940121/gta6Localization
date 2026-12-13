@@ -6,6 +6,7 @@ from collections import deque
 from enum import IntEnum
 import json
 import os
+import queue
 from pathlib import Path
 import struct
 import subprocess
@@ -46,6 +47,7 @@ class GameSubWorkerBridge:
         *,
         language: str = "zh-Hans",
         offset_ms: int = 0,
+        recognition_profile: str = "precision",
         npc_mode: str = "precision",
         police_fast_scan: bool = True,
         media_stereo_filter: bool = True,
@@ -54,6 +56,8 @@ class GameSubWorkerBridge:
         self.gamesub_dir = gamesub_dir
         self.language = language
         self.offset_ms = offset_ms
+        self.recognition_profile = recognition_profile
+        self.metrics: dict[str, Any] = {}
         self.npc_mode = npc_mode
         self.npc_mode_revision = 0
         self.police_fast_scan = police_fast_scan
@@ -65,6 +69,12 @@ class GameSubWorkerBridge:
         self._stdout_thread: threading.Thread | None = None
         self._stderr_thread: threading.Thread | None = None
         self._stopping = False
+        self._outbox: queue.Queue[bytes] = queue.Queue(maxsize=64)
+        self._started_at = 0.0
+        self._write_error = ""
+        self._writing_since = 0.0
+        self.dropped_frames = 0
+        self.last_caption_age_ms: float | None = None
 
         self.ready = False
         self.native_pcm = False
@@ -110,6 +120,8 @@ class GameSubWorkerBridge:
         has_repo_gamesub = (SRC_DIR / "gamesub" / "__main__.py").is_file()
         bootstrap = (
             "import sys; sys.path.insert(0, sys.argv[1]); "
+            "import os; from gta6_loc.recognition import install; "
+            "install(os.environ['GTA6_LOC_PROFILE']); "
             "from gamesub.__main__ import main; raise SystemExit(main(sys.argv[2:]))"
         )
         base_cmd = (
@@ -152,8 +164,15 @@ class GameSubWorkerBridge:
         return python_exe, args
 
     def start(self) -> None:
+        self.stop()
         with self._lock:
-            self.stop()
+            self._outbox = queue.Queue(maxsize=64)
+            self._write_error = ""
+            self._writing_since = 0.0
+            self.last_credit_ts = 0.0
+            self.metrics = {}
+            self.last_caption_age_ms = None
+            self._emit({"type": "clear"})
             self._stopping = False
             self.ready = False
             self.native_pcm = False
@@ -180,6 +199,7 @@ class GameSubWorkerBridge:
                 return
 
             env = os.environ.copy()
+            env["GTA6_LOC_PROFILE"] = self.recognition_profile
             env["OPENBLAS_NUM_THREADS"] = "1"
             env["OMP_NUM_THREADS"] = "1"
             env["GAMESUB_OBS_PORT"] = "0"  # Handled by our FastAPI Web HUD
@@ -234,6 +254,9 @@ class GameSubWorkerBridge:
                 return
 
             proc = self._proc
+            self._started_at = time.monotonic()
+            threading.Thread(target=self._write_loop, args=(proc, self._outbox),
+                             name="GameSubWorkerStdin", daemon=True).start()
             self._stdout_thread = threading.Thread(
                 target=self._read_stdout, args=(proc,), name="GameSubWorkerStdout", daemon=True
             )
@@ -252,13 +275,11 @@ class GameSubWorkerBridge:
             self.in_flight_bytes = 0
         if proc is None:
             return
+        # Never block the restart path on a stuck pipe. The writer owns stdin.
         try:
-            if proc.stdin and proc.poll() is None:
-                proc.stdin.write(pack_frame(FrameType.QUIT, self.epoch))
-                proc.stdin.flush()
-                proc.stdin.close()
-        except OSError:
-            pass
+            self._outbox.put_nowait(pack_frame(FrameType.QUIT, self.epoch))
+        except queue.Full:
+            proc.kill()
         try:
             proc.wait(timeout=1.5)
         except subprocess.TimeoutExpired:
@@ -288,16 +309,58 @@ class GameSubWorkerBridge:
         }
         self._emit({"type": "resource_status", "status": self.resource_status})
 
+    def _write_loop(self, proc: subprocess.Popen[bytes], outbox: queue.Queue[bytes]) -> None:
+        assert proc.stdin is not None
+        try:
+            while proc.poll() is None:
+                try:
+                    data = outbox.get(timeout=0.5)
+                except queue.Empty:
+                    continue
+                if self._proc is proc:
+                    self._writing_since = time.monotonic()
+                view = memoryview(data)
+                while view:
+                    written = proc.stdin.write(view)
+                    if not written:
+                        raise BrokenPipeError("管道写入失败")
+                    view = view[written:]
+                if self._proc is proc:
+                    self._writing_since = 0.0
+                if HEADER.unpack_from(data)[1] == FrameType.QUIT:
+                    return
+        except OSError as exc:
+            if self._proc is proc:
+                self._write_error = str(exc)
+        finally:
+            proc.stdin.close()
+
     def _write_raw(self, data: bytes) -> bool:
-        proc = self._proc
-        if proc is None or proc.stdin is None or proc.poll() is not None:
+        if self._proc is None or self._write_error:
             return False
         try:
-            proc.stdin.write(data)
-            proc.stdin.flush()
+            self._outbox.put_nowait(data)
             return True
-        except OSError:
+        except queue.Full:
+            self._write_error = "识别管道队列已满"
             return False
+
+    def failure_reason(self) -> str:
+        proc = self._proc
+        if self._stopping or proc is None:
+            return ""
+        now = time.monotonic()
+        if proc.poll() is not None:
+            return "识别进程已退出"
+        if self._write_error:
+            return self._write_error
+        if self._writing_since and now - self._writing_since > 3:
+            return "音频管道写入超时"
+        if self.in_flight_bytes and now - self.last_credit_ts > 3:
+            return "识别进程超过 3 秒未确认音频"
+        if not self.ready and now - self._started_at > 45:
+            return "识别进程启动超时"
+        return ""
 
     def _send_config_locked(self, fmt: PcmFormat | None = None) -> bool:
         if not self.ready:
@@ -325,6 +388,7 @@ class GameSubWorkerBridge:
         self,
         *,
         offset_ms: int | None = None,
+        recognition_profile: str | None = None,
         npc_mode: str | None = None,
         language: str | None = None,
         police_fast_scan: bool | None = None,
@@ -332,6 +396,9 @@ class GameSubWorkerBridge:
     ) -> None:
         restart_needed = False
         with self._lock:
+            if recognition_profile is not None and recognition_profile != self.recognition_profile:
+                self.recognition_profile = recognition_profile
+                restart_needed = True
             if language is not None and language != self.language:
                 self.language = language
                 restart_needed = True
@@ -358,11 +425,14 @@ class GameSubWorkerBridge:
                     self.offset_ms = clamped
                     self.active_caption = None
                     self.active_music = None
+                    self._emit({"type": "caption", "caption": None})
+                    self._emit({"type": "music", "music": None})
                     changed = True
             if npc_mode is not None and npc_mode in ("precision", "completion") and npc_mode != self.npc_mode:
                 self.npc_mode = npc_mode
                 self.npc_mode_revision += 1
                 self.active_caption = None
+                self._emit({"type": "caption", "caption": None})
                 changed = True
             if media_stereo_filter is not None and bool(media_stereo_filter) != self.media_stereo_filter:
                 self.media_stereo_filter = bool(media_stereo_filter)
@@ -378,6 +448,7 @@ class GameSubWorkerBridge:
             self.active_caption = None
             self.active_music = None
             self.active_police = None
+            self.last_caption_age_ms = None
             if self.ready:
                 self._write_raw(pack_frame(FrameType.RESET, self.epoch))
                 self._send_config_locked()
@@ -407,13 +478,10 @@ class GameSubWorkerBridge:
             max_frames_per_chunk = max(1, MAX_PAYLOAD_V2 // bytes_per_frame)
             credit_limit = max(MAX_PAYLOAD_V2 * 2, int(fmt.sample_rate * bytes_per_frame * 0.16))
 
-            # If worker hasn't returned credit for >3s, drop silently rather than blocking audio thread.
-            if self.in_flight_bytes > credit_limit:
-                if time.monotonic() - self.last_credit_ts > 3.0:
-                    # Recover gracefully if credit accounting drifted
-                    self.in_flight_bytes = 0
-                else:
-                    return
+            # The independent watchdog also runs when no more PCM arrives.
+            if self.in_flight_bytes + len(payload) > credit_limit or self._write_error:
+                self.dropped_frames += frame_count
+                return
 
             offset_frames = 0
             while offset_frames < frame_count:
@@ -421,8 +489,6 @@ class GameSubWorkerBridge:
                 start_b = offset_frames * bytes_per_frame
                 chunk = payload[start_b : start_b + take * bytes_per_frame]
                 chunk_playout_us = playout_us + offset_frames * 1_000_000 // fmt.sample_rate
-                if self.in_flight_bytes + len(chunk) > credit_limit:
-                    break
                 if not self._write_raw(pack_frame(FrameType.AUDIO, self.epoch, chunk_playout_us, chunk)):
                     break
                 if self.in_flight_bytes == 0:
@@ -470,16 +536,21 @@ class GameSubWorkerBridge:
                     continue
                 if not isinstance(event, dict):
                     continue
-                self._handle_worker_event(event)
+                with self._lock:
+                    if proc is not self._proc:
+                        return
+                    self._handle_worker_event(event)
         except OSError:
             pass
         finally:
             code = proc.poll()
             with self._lock:
-                stopping = self._stopping or self._proc is not proc
-                if self._proc is proc:
-                    self.ready = False
-            if not stopping:
+                if self._stopping or self._proc is not proc:
+                    return
+                self.ready = False
+                self.active_caption = self.active_music = self.active_police = None
+                self._write_error = "识别进程输出已中断"
+                self._emit({"type": "clear"})
                 detail = " | ".join(list(self.stderr_tail)[-3:])
                 msg = f"字幕识别进程意外退出 (code={code})"
                 if detail:
@@ -494,6 +565,11 @@ class GameSubWorkerBridge:
 
     def _handle_worker_event(self, ev: dict[str, Any]) -> None:
         kind = ev.get("event")
+        if kind == "hud_metrics":
+            self.metrics = {"profile": ev["profile"], "channels": ev["channels"],
+                            "cpu_seconds": ev.get("cpu_seconds", 0)}
+            return
+
         if kind == "credit":
             consumed = int(ev.get("bytes", 0))
             with self._lock:
@@ -584,6 +660,8 @@ class GameSubWorkerBridge:
                 self._emit({"type": "caption", "caption": None, "clock_s": now_us / 1_000_000.0})
                 return
 
+            if ev.get("playout_us"):
+                self.last_caption_age_ms = round((now_us - int(ev["playout_us"])) / 1000, 1)
             raw_channels = ev.get("channels") or []
             channels = []
             for entry in raw_channels:

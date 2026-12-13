@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 import json
 import os
 from pathlib import Path
@@ -21,11 +21,15 @@ class UserSettings:
     port: int = 18765
     tv_ip: str = ""
     device_index: int | None = None
+    device_key: str = ""
+    device_offsets: dict[str, int] = field(default_factory=dict)
     language: str = "zh-Hans"  # "zh-Hans" | "zh-Hant"
     display_mode: str = "bilingual"  # "zh" | "bilingual" | "source"
     offset_ms: int = 0  # -5000..5000, positive shows captions earlier
+    recognition_profile: str = "precision"
     npc_mode: str = "precision"  # "precision" | "completion"
     size_preset: int = 1  # 0 small | 1 standard | 2 large
+    ui_style: str = "classic"
     theme: str = "dark"  # "dark" | "oled" | "transparent"
     radio_enabled: bool = True
     npc_enabled: bool = True
@@ -44,15 +48,26 @@ class UserSettings:
 
     def sanitized(self) -> "UserSettings":
         self.port = max(1024, min(65535, int(self.port)))
+        self.device_key = str(self.device_key or "")
+        if not isinstance(self.device_offsets, dict):
+            self.device_offsets = {}
+        self.device_offsets = {
+            key: max(-5000, min(5000, v)) for key, v in self.device_offsets.items()
+            if isinstance(key, str) and type(v) is int
+        }
         self.tv_ip = str(self.tv_ip or "").strip()
         if self.language not in ("zh-Hans", "zh-Hant"):
             self.language = "zh-Hans"
         if self.display_mode not in ("zh", "bilingual", "source"):
             self.display_mode = "bilingual"
         self.offset_ms = max(-5000, min(5000, int(self.offset_ms)))
+        if self.recognition_profile not in ("precision", "balanced", "fast"):
+            self.recognition_profile = "precision"
         if self.npc_mode not in ("precision", "completion"):
             self.npc_mode = "precision"
         self.size_preset = max(0, min(2, int(self.size_preset)))
+        if self.ui_style not in ("classic", "coast", "cinema", "grid"):
+            self.ui_style = "classic"
         if self.theme not in ("dark", "oled", "transparent"):
             self.theme = "dark"
         self.police_display_mode = 1 if int(self.police_display_mode) else 0
