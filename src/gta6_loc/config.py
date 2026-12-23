@@ -29,7 +29,6 @@ class UserSettings:
     recognition_profile: str = "precision"
     npc_mode: str = "precision"  # "precision" | "completion"
     size_preset: int = 1  # 0 small | 1 standard | 2 large
-    ui_style: str = "classic"
     theme: str = "dark"  # "dark" | "oled" | "transparent"
     radio_enabled: bool = True
     npc_enabled: bool = True
@@ -66,8 +65,6 @@ class UserSettings:
         if self.npc_mode not in ("precision", "completion"):
             self.npc_mode = "precision"
         self.size_preset = max(0, min(2, int(self.size_preset)))
-        if self.ui_style not in ("classic", "coast", "cinema", "grid"):
-            self.ui_style = "classic"
         if self.theme not in ("dark", "oled", "transparent"):
             self.theme = "dark"
         self.police_display_mode = 1 if int(self.police_display_mode) else 0

@@ -24,6 +24,11 @@
     showRows($("diag-stats"), [
       ["运行时长 / 连接", Math.floor(d.uptime_s / 60) + " 分 " + d.uptime_s % 60 + " 秒 · " + d.clients + " 端"],
       ["采集格式", fmt ? fmt.sample_rate + " Hz · " + fmt.channels + " 声道" : "等待设备"],
+      ...(d.hdmi ? [
+        ["HDMI 接收 / 丢失 / 迟到", [d.hdmi.received, d.hdmi.lost, d.hdmi.late].join(" / ") + " 包"],
+        ["距上次收包", ms(d.hdmi.last_packet_ms)],
+        ["原始电平 / 增益", d.hdmi.connected ? d.hdmi.raw_dbfs + " dBFS / " + d.hdmi.gain_db + " dB" : "等待电视"]
+      ] : []),
       ["最近采集排队", ms(d.queue_ms)],
       ["采集丢弃 / 修复", d.dropped_blocks + " / " + d.sanitized_blocks + " 块"],
       ["引擎前丢弃", d.worker_dropped_frames + " 帧"],

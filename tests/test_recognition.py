@@ -145,17 +145,6 @@ class RecognitionTests(unittest.TestCase):
             self.assertGreaterEqual(stream.interval / rate, interval)
             self.assertLess(stream.interval / rate - interval, 1/rate)
 
-    def test_visual_styles_do_not_restart_worker(self):
-        with patch.object(server, "load_settings", return_value=UserSettings()), patch.object(server, "save_settings"):
-            rt = server.LocalizationRuntime()
-            with patch.object(rt.worker, "start") as restart:
-                for style in ("coast", "grid", "cinema", "classic"):
-                    rt.apply_settings(server.SettingsPatch(ui_style=style).model_dump(exclude_none=True))
-                    self.assertEqual(rt.settings.ui_style, style)
-                    self.assertEqual(rt.settings.theme, "dark")
-                restart.assert_not_called()
-        self.assertEqual(UserSettings(ui_style="invalid").sanitized().ui_style, "classic")
-
     def test_profile_validation_and_restart(self):
         self.assertEqual(UserSettings(recognition_profile="x").sanitized().recognition_profile, "precision")
         with self.assertRaises(ValueError):

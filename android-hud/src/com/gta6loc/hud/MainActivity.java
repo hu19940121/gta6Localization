@@ -24,6 +24,14 @@ public class MainActivity extends Activity {
 
     private EditText urlInput;
     private TextView statusText;
+    private Button hdmi;
+    private String pendingUrl;
+    private final Runnable statusTick = new Runnable() {
+        @Override public void run() {
+            refreshStatus();
+            statusText.postDelayed(this, 1000);
+        }
+    };
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -65,7 +73,7 @@ public class MainActivity extends Activity {
         card.addView(statusText, stLp);
 
         TextView lbl = new TextView(this);
-        lbl.setText("电脑 HUD 服务地址 (默认透明叠层 · 已开启开机自启与 Wi-Fi 免 ADB 遥控)：");
+        lbl.setText("电脑 HUD 服务地址 · HDMI 原声仅发送至下方电脑，请核对 IP 和端口");
         lbl.setTextColor(Color.parseColor("#8FA0BC"));
         lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         card.addView(lbl);
@@ -88,8 +96,34 @@ public class MainActivity extends Activity {
         inLp.bottomMargin = dp(20);
         card.addView(urlInput, inLp);
 
+        hdmi = makeButton("开启 HDMI 取音和字幕", "#146657", "#70E6C7");
+        hdmi.setOnClickListener(v -> {
+            if (!HdmiAudioService.status().isEmpty()) {
+                stopService(new Intent(this, HdmiAudioService.class));
+                return;
+            }
+            if (!Settings.canDrawOverlays(this)) {
+                requestOverlay();
+                return;
+            }
+            try {
+                HdmiAudioService.destination(currentUrl());
+            } catch (IllegalArgumentException e) {
+                Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
+                return;
+            }
+            pendingUrl = currentUrl();
+            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != 0) {
+                requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 1);
+            } else startHdmi();
+        });
+        LinearLayout.LayoutParams audioLp = new LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, dp(48));
+        audioLp.bottomMargin = dp(12);
+        card.addView(hdmi, audioLp);
+
         LinearLayout row1 = makeRow();
-        Button btnStart = makeButton("开启悬浮窗 (5秒后自动挂起)", "#D95D98", "#F38DBD");
+        Button btnStart = makeButton("仅显示字幕（停止取音）", "#D95D98", "#F38DBD");
         btnStart.setOnClickListener(v -> launchOverlayDelayed(currentUrl(), false));
         Button btnDemo = makeButton("开启演示预览 (5秒后挂起)", "#2B5E8A", "#56A8EE");
         btnDemo.setOnClickListener(v -> launchOverlayDelayed(withDemo(currentUrl()), false));
@@ -115,6 +149,7 @@ public class MainActivity extends Activity {
         });
         Button btnStop = makeButton("彻底退出服务", "#3A232B", "#D95B6E");
         btnStop.setOnClickListener(v -> {
+            stopService(new Intent(this, HdmiAudioService.class));
             stopService(new Intent(this, HudOverlayService.class));
             refreshStatus();
             Toast.makeText(this, "已彻底退出 HUD 服务", Toast.LENGTH_SHORT).show();
@@ -126,13 +161,30 @@ public class MainActivity extends Activity {
         LinearLayout.LayoutParams cardLp = new LinearLayout.LayoutParams(dp(680), LinearLayout.LayoutParams.WRAP_CONTENT);
         root.addView(card, cardLp);
         setContentView(root);
-        btnStart.requestFocus();
+        hdmi.requestFocus();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
-        refreshStatus();
+        statusTick.run();
+    }
+
+    @Override protected void onPause() {
+        statusText.removeCallbacks(statusTick);
+        super.onPause();
+    }
+
+    @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (code == 1 && results.length > 0 && results[0] == 0 && pendingUrl != null) startHdmi();
+        else Toast.makeText(this, "未授权，HDMI 取音未开启", Toast.LENGTH_LONG).show();
+    }
+
+    private void startHdmi() {
+        if (!Settings.canDrawOverlays(this)) return;
+        startForegroundService(new Intent(this, HdmiAudioService.class).putExtra("url", pendingUrl));
+        launchOverlayDelayed(pendingUrl, true);
     }
 
     private String currentUrl() {
@@ -145,20 +197,25 @@ public class MainActivity extends Activity {
         return url + (url.contains("?") ? "&demo=1" : "?demo=1");
     }
 
-    private void launchOverlayDelayed(String targetUrl, boolean saveAsDefault) {
-        if (!Settings.canDrawOverlays(this)) {
+    private void requestOverlay() {
             Toast.makeText(this, "请先授予悬浮窗权限", Toast.LENGTH_LONG).show();
             try {
                 Intent i = new Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                         Uri.parse("package:" + getPackageName()));
                 startActivity(i);
             } catch (Throwable ignored) {}
+    }
+
+    private void launchOverlayDelayed(String targetUrl, boolean withAudio) {
+        if (!Settings.canDrawOverlays(this)) {
+            requestOverlay();
             return;
         }
+        if (!withAudio) stopService(new Intent(this, HdmiAudioService.class));
         String baseUrl = currentUrl();
         getSharedPreferences(HudOverlayService.PREFS, MODE_PRIVATE)
                 .edit()
-                .putString(HudOverlayService.KEY_URL, saveAsDefault ? targetUrl : baseUrl)
+                .putString(HudOverlayService.KEY_URL, withAudio ? targetUrl : baseUrl)
                 .putBoolean(HudOverlayService.KEY_AUTO_START, true)
                 .apply();
         Intent svc = new Intent(this, HudOverlayService.class);
@@ -169,7 +226,7 @@ public class MainActivity extends Activity {
         } else {
             startService(svc);
         }
-        Toast.makeText(this, "已预约 5 秒后挂起字幕，正在自动返回桌面（可立刻切到 HDMI）", Toast.LENGTH_LONG).show();
+        Toast.makeText(this, "请切回 HDMI，5 秒后显示字幕", Toast.LENGTH_LONG).show();
         finish();
     }
 
@@ -178,8 +235,10 @@ public class MainActivity extends Activity {
         boolean visible = HudOverlayService.isRunning();
         boolean alive = HudOverlayService.isServiceAlive();
         String stateLabel = visible ? "悬浮窗显示中" : (alive ? "后台待命中 (Wi-Fi:" + HudOverlayService.CONTROL_PORT + ")" : "未运行");
-        statusText.setText("权限：" + (perm ? "已授予悬浮窗" : "未授权")
-                + "   ·   状态：" + stateLabel);
+        String audio = HdmiAudioService.status();
+        hdmi.setText(audio.isEmpty() ? "开启 HDMI 取音和字幕" : "停止 HDMI 取音（保留字幕）");
+        statusText.setText((perm ? "已授权悬浮窗" : "未授权悬浮窗") + "   ·   " + stateLabel
+                + "   ·   " + (audio.isEmpty() ? "未取音" : audio));
     }
 
     private LinearLayout makeRow() {

@@ -104,8 +104,8 @@ function shortSubjectName(name) {
 }
 function sourceLabel(src) {
   switch (src) {
-    case "witness": return "☏ 目击来电";
-    case "cctv": return "▣ 监控录像";
+    case "witness": return "目击来电";
+    case "cctv": return "监控录像";
     default: return "";
   }
 }
@@ -113,26 +113,12 @@ function factAgeSec(updatedAt, nowS) {
   if (typeof updatedAt !== "number" || !isFinite(updatedAt) || !nowS) return -1;
   return nowS - updatedAt;
 }
-function ageColor(updatedAt, nowS) {
-  const a = factAgeSec(updatedAt, nowS);
-  if (a < 0) return "#b5b9c0";
-  if (a <= 3) return "#ffffff";
-  const g = Math.round(255 - Math.min(1, (a - 3) / 27) * 102);
-  return `rgb(${g},${g},${g})`;
-}
 function factInk(updatedAt, nowS, colorKey) {
-  const a = factAgeSec(updatedAt, nowS);
-  const fade = a < 0 ? 0 : Math.max(0, Math.min(1, (a - 3) / 42));
-  const level = (255 - 79 * fade) / 255;
-  const hex = colorKey ? VEHICLE_PAINT[String(colorKey).toLowerCase()] : null;
-  if (!hex) {
-    const g = Math.round(255 * level);
-    return `rgb(${g},${g},${g})`;
-  }
-  const r = Math.round(parseInt(hex.slice(1, 3), 16) * level);
-  const g = Math.round(parseInt(hex.slice(3, 5), 16) * level);
-  const b = Math.round(parseInt(hex.slice(5, 7), 16) * level);
-  return `rgb(${r},${g},${b})`;
+  // Stable age bands keep clock ticks from repainting the entire card.
+  const age = factAgeSec(updatedAt, nowS);
+  const color = VEHICLE_PAINT[String(colorKey || "").toLowerCase()];
+  const ink = typeof color === "string" ? color : "#edf2fa";
+  return age > 45 ? ink + "B8" : age > 20 ? ink + "DB" : ink;
 }
 
 const state = {
@@ -143,7 +129,6 @@ const state = {
     display_mode: "bilingual",
     size_preset: 1,
     theme: "dark",
-    ui_style: "classic",
     language: "zh-Hans",
     offset_ms: 0,
     radio_enabled: true,
@@ -168,6 +153,7 @@ const state = {
   resource_status: { stage: "loading", message: "正在连接本地识别服务…" },
   active_device_index: null,
   active_device_name: "",
+  hdmi: null,
   audio_error: "",
   caption: null,
   music: null,
@@ -176,14 +162,11 @@ const state = {
   history: []
 };
 
-const $ = (id) => document.getElementById(id);
 const urlParams = new URLSearchParams(location.search);
 const urlTheme = urlParams.get("theme");
-const stylePreview = ["coast", "cinema", "grid", "classic"].includes(urlParams.get("preview"));
-if (location.protocol === "file:" || location.pathname === "/static/index.html") {
-  $("style-link").href = "styles.html";
-}
-if (urlParams.get("demo") === "1") state.demo = true;
+let demoStartedAt = 0;
+let demoTimer;
+const $ = (id) => document.getElementById(id);
 
 function esc(s) {
   return String(s || "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
@@ -200,7 +183,6 @@ function fmtAge(updatedAt, nowS) {
 function applyThemeAndSize() {
   const theme = urlTheme || state.settings.theme || "dark";
   document.body.dataset.theme = theme;
-  document.body.dataset.skin = state.settings.ui_style || "classic";
   document.body.dataset.size = String(state.settings.size_preset ?? 1);
   document.body.dataset.contrast = state.settings.hud_contrast || "standard";
   document.body.dataset.captionPos = state.settings.caption_position || "bottom";
@@ -220,8 +202,28 @@ function pickText(original, translation) {
   return { primary: tr || orig, secondary: "" };
 }
 
+// Start times are relative to entering demo mode, independent of the live
+// audio clock. The same utterance keeps its identity while newer ones arrive.
+const demoRadio = [
+  [0, "dispatcher", "各单位注意，华盛顿海滩接到报案，涉及一辆红色跑车。", "All units, a red sports car was reported at Washington Beach."],
+  [1.5, "officer", "收到，正在赶往现场。", "Copy, we're on our way."],
+  [4, "air_unit", "看到那辆车了，就在海滨大道。", "We've spotted the car on Ocean Drive."],
+  [7, "dispatcher", "收到，已更新车辆和人员信息。", "Copy. Vehicle and occupant descriptions updated."],
+  [10, "officer", "调度中心，已找到车主，正在核实情况。", "Dispatch, we've located the owner. Checking the report now."],
+  [13, "dispatcher", "收到，确认是误报，各单位恢复巡逻。", "Copy. False alarm confirmed. Resume patrol."]
+];
+
 function getDemoPayload() {
-  const now = Date.now() / 1000;
+  const elapsed = (performance.now() - demoStartedAt) / 1000;
+  const cycle = 18;
+  const t = elapsed % cycle;
+  const start = 1; // The status renderer reserves zero for an unknown clock.
+  const now = start + t;
+  const lines = demoRadio.filter(([at]) => at <= t && t - at < 7)
+    .slice(-3).reverse().map(([at, speaker_role, translation, original]) => ({
+      source_kind: "police", speaker_role, translation, original,
+      presentation_id: `demo-${Math.floor(elapsed / cycle)}-${at}`
+    }));
   return {
     clock_s: now,
     caption: {
@@ -232,18 +234,7 @@ function getDemoPayload() {
           original: "Welcome back to Vice City FM, traffic is backed up all the way down Ocean Beach!",
           translation: "欢迎回到罪恶都市调频，海滨大道一路堵得水泄不通！"
         },
-        {
-          source_kind: "police",
-          speaker_role: "dispatcher",
-          original: "All units, suspect last seen heading north on Washington Beach in a red sports car.",
-          translation: "各单位注意，嫌疑人最后出现于华盛顿海滩向北逃窜，驾驶一辆红色跑车。"
-        },
-        {
-          source_kind: "police",
-          speaker_role: "officer",
-          original: "Copy dispatch, I have visual on the red coupe, requesting air support!",
-          translation: "调度中心收到，我已目视锁定这辆红色跑车，请求空中支援！"
-        }
+        ...lines
       ]
     },
     music: {
@@ -259,20 +250,27 @@ function getDemoPayload() {
       ]
     },
     police: {
-      visual: { state: "lost", updatedAt: now - 2 },
-      search: { state: "active", updatedAt: now - 2 },
-      wantedStyle: { state: "visual_lost", updatedAt: now - 2 },
-      threat: { label: "可能携带武器", certainty: "suspected", updatedAt: now - 8 },
-      mobility: { mode: "car", description: "跑车 · 威皮公路霸者", colorKey: "red", updatedAt: now - 5 },
-      location: { place: "华盛顿海滩 · 海滨大道", source: "witness", updatedAt: now - 2 },
-      clothing: [
-        { subjectId: "suspect_a", parts: { top: { type: "正装衬衫", description: "卡其色 · 正装衬衫", colorKey: "khaki", updatedAt: now - 9 }, bottom: { type: "西裤", description: "深灰西裤", colorKey: "dark grey", updatedAt: now - 9 } } },
-        { subjectId: "suspect_b", parts: { headgear: { type: "棒球帽", description: "黑色棒球帽", colorKey: "black", updatedAt: now - 7 }, top: { type: "战术背心", description: "战术背心", colorKey: "black", updatedAt: now - 7 } } }
-      ],
-      deployments: [
-        { unit: "空中单位", stage: "en_route", updatedAt: now - 4 },
-        { unit: "路障", stage: "on_scene", label: "路障已设置", updatedAt: now - 6 }
-      ]
+      action: t < 4 ? { state: "reported", label: "接到报案", updatedAt: start }
+        : t < 13 ? { state: "responding", label: "已发现车辆 · 核实中", updatedAt: start + 4 }
+        : { state: "inactive", label: "警情解除", updatedAt: start + 13 },
+      location: { place: "华盛顿海滩 · 海滨大道", source: "witness", updatedAt: start },
+      mobility: t >= 3 && t < 15
+        ? { mode: "car", description: "红色跑车 · 威皮公路霸者", colorKey: "red", updatedAt: start + 3 }
+        : null,
+      clothing: t >= 6 && t < 13 ? [
+        { subjectId: "suspect_a", parts: {
+          top: { type: "正装衬衫", colorKey: "khaki", updatedAt: start + 6 },
+          bottom: { type: "西裤", colorKey: "dark grey", updatedAt: start + 6 }
+        } },
+        { subjectId: "suspect_b", parts: {
+          headgear: { type: "棒球帽", colorKey: "black", updatedAt: start + 6 },
+          top: { type: "夹克", colorKey: "blue", updatedAt: start + 6 }
+        } }
+      ] : [],
+      deployments: t >= 5 && t < 11
+        ? [{ unit: "空中单位", stage: "on_scene", updatedAt: start + 5 }]
+        : [],
+      majorEvent: t >= 7 && t < 13 ? { label: "车辆和人员信息已更新", updatedAt: start + 7 } : null
     }
   };
 }
@@ -287,7 +285,8 @@ function replaceMarkup(node, html) {
 }
 
 function renderAll(change = "all") {
-  if (state.demo) change = "all";
+  // Keep live messages in state for instant resume, without replaying the demo.
+  if (state.demo && change !== "all" && change !== "demo") return;
   if (change === "all") applyThemeAndSize();
 
   const src = state.demo ? getDemoPayload() : {
@@ -305,25 +304,198 @@ function renderAll(change = "all") {
 
   const song = s.music_enabled ? src.music : null;
   const hasMusic = !!(song && song.title);
+  if (change === "all" || change === "music") $("police-zone").classList.toggle("with-music", hasMusic);
   if (change !== "music") policeVisible = renderPolice(s, src, channels, change);
   if (change === "all" || change === "music") renderMusic(song, hasMusic);
-  if (change !== "police") mainVisible = renderCaption(s, channels, hasMusic);
+  if (change !== "police" && change !== "demo") mainVisible = renderCaption(s, channels, hasMusic);
   $("standby").classList.toggle("hidden", mainVisible || hasMusic || policeVisible);
   if (change === "all") renderStatus();
 }
 
+// The worker sends the newest utterance first. Keep its DOM identity across
+// caption snapshots, including changes to language or the expiry timestamp.
+const radioNodes = new Map();
+const radioMotion = new WeakMap();
+const departingLines = new Map();
+
+// Take outgoing lines out of layout immediately so incoming speech never waits
+// for a fade. Keep the last painted position even mid-slide or when detached.
+function fadeRadioLine(node, position, bottom) {
+  const { left, top, width, opacity } = position;
+  node.classList.remove("receiving");
+  node.setAttribute("aria-hidden", "true");
+  Object.assign(node.style, {
+    position: "fixed", left: left + "px", top: top + "px", width: width + "px"
+  });
+  $("police-zone").append(node);
+  const fade = node.animate([
+    { opacity, transform: "none" },
+    { opacity: 0, transform: bottom ? "translateY(5px)" : "translateY(-5px)" }
+  ], { duration: 150, easing: "ease-out", fill: "forwards" });
+  departingLines.set(node, fade);
+  fade.onfinish = () => {
+    departingLines.delete(node);
+    node.remove();
+  };
+}
+
+function moveRadioLines(list, lines, animate, immediate) {
+  const next = new Set();
+  const rows = lines.map(line => {
+    const raw = String(line.speaker_role || "").trim().toLowerCase();
+    const role = ["dispatcher", "dispatch", "central_dispatch", "中央调度"].includes(raw) ? "dispatcher"
+      : ["officer", "警员"].includes(raw) ? "officer"
+      : ["air_dispatch", "military", "air_unit"].includes(raw) ? raw : "";
+    const id = JSON.stringify([line.audio_id, line.presentation_id || [role, line.original, line.translation]]);
+    let key = id;
+    while (next.has(key)) key += "+";
+    next.add(key);
+    const { primary, secondary } = pickText(line.original, line.translation);
+    return { key, role, primary, secondary };
+  });
+  const changed = rows.length !== list.children.length ||
+    rows.some(({ key }, i) => list.children[i] !== radioNodes.get(key));
+  const motion = animate && changed && list.animate;
+  const bottom = (list.dataset.detached || $("police-zone").dataset.pos) === "bottomRight";
+  if (changed || immediate || !animate) {
+    for (const [node, fade] of departingLines) {
+      fade.cancel();
+      node.remove();
+    }
+    departingLines.clear();
+  }
+  const before = new Map();
+  if (motion) {
+    for (const node of radioNodes.values()) {
+      const { left, top, width } = node.getBoundingClientRect();
+      before.set(node, { left, top, width, opacity: getComputedStyle(node).opacity });
+    }
+  }
+  for (const [key, node] of radioNodes) {
+    if (!animate || changed) radioMotion.get(node)?.cancel();
+    if (!next.has(key)) {
+      if (motion && !immediate) fadeRadioLine(node, before.get(node), bottom);
+      else node.remove();
+      radioNodes.delete(key);
+    }
+  }
+  for (const [i, row] of rows.entries()) {
+    let node = radioNodes.get(row.key);
+    if (!node) {
+      node = document.createElement("div");
+      node.className = "police-line";
+      radioNodes.set(row.key, node);
+    }
+    if (node.dataset.role !== row.role) node.dataset.role = row.role;
+    if (!animate || i !== 0) node.classList.remove("receiving");
+    const icon = SVG_ICONS[row.role] || SVG_ICONS.radioWave;
+    replaceMarkup(node, `<div class="police-badge">
+        <span class="police-symbol" aria-hidden="true">${icon}${SVG_ICONS.radioWave}</span>
+        <span>${ROLE_LABEL[row.role] || "警频"}</span>
+      </div>
+      <div class="police-body">
+        <div class="police-zh">${esc(row.primary)}</div>
+        ${row.secondary ? `<div class="police-en">${esc(row.secondary)}</div>` : ""}
+      </div>`);
+    if (list.children[i] !== node) list.insertBefore(node, list.children[i] || null);
+  }
+  if (!motion) return;
+
+  // Read final positions as a batch before starting any new transforms.
+  const shifts = Array.from(list.children, node =>
+    before.has(node) ? before.get(node).top - node.getBoundingClientRect().top : null);
+  shifts.forEach((dy, i) => {
+    const node = list.children[i];
+    const entering = dy === null;
+    if (!entering && Math.abs(dy) < 1 && Number(before.get(node).opacity) === 1) return;
+    if (entering && i === 0) {
+      node.classList.add("receiving");
+      node.addEventListener("animationend", event => {
+        if (event.animationName === "radioBurst") node.classList.remove("receiving");
+      });
+    }
+    const from = entering ? { opacity: 0, transform: bottom ? "translateY(4px)" : "translateY(-4px)" }
+      : { opacity: before.get(node).opacity, transform: `translateY(${dy}px)` };
+    radioMotion.set(node, node.animate([from, { opacity: 1, transform: "none" }], {
+      duration: entering ? 160 : 210, easing: "cubic-bezier(.22,.75,.24,1)"
+    }));
+  });
+}
+
+let cardResize;
+function updatePoliceDetails(card, html, animate) {
+  const details = $("pc-details");
+  if (!animate) cardResize?.cancel();
+  if (previousMarkup.get(details) === html) return;
+  const resize = animate && card.animate && card.classList.contains("visible");
+  const start = resize && card.getBoundingClientRect().height;
+  cardResize?.cancel();
+  replaceMarkup(details, html);
+  if (!resize) return;
+  const end = card.getBoundingClientRect().height;
+  if (start !== end) {
+    cardResize = card.animate([{ height: start + "px" }, { height: end + "px" }], {
+      duration: 200, easing: "cubic-bezier(.22,.75,.24,1)"
+    });
+  }
+}
+
+// Collapse the panel's footprint, including the gap, without scaling its text.
+// A new report can reverse an unfinished close and reuse the same panel.
+const panelMotions = new WeakMap();
+function showPolicePanel(panel, visible, animate, clear) {
+  const active = panelMotions.get(panel);
+  const displayed = panel.classList.contains("visible");
+  if (!active && displayed === visible) return;
+  if (active && animate) {
+    if (visible === active.visible) return;
+    active.visible = visible;
+    active.animation.reverse();
+    return;
+  }
+  if (active) {
+    active.animation.cancel();
+    panelMotions.delete(panel);
+  }
+  const hide = () => {
+    panel.classList.remove("visible");
+    clear();
+  };
+  if (visible) panel.classList.add("visible");
+  if (!animate || !panel.animate) {
+    if (!visible) hide();
+    return;
+  }
+  const zone = $("police-zone");
+  const margin = zone.dataset.pos === "bottomRight" ? "marginTop" : "marginBottom";
+  const distance = panel.getBoundingClientRect().height + parseFloat(getComputedStyle(zone).rowGap);
+  const animation = panel.animate([
+    { [margin]: -distance + "px", opacity: 0 },
+    { [margin]: "0px", opacity: 1 }
+  ], { duration: 190, easing: "ease-in-out", direction: visible ? "normal" : "reverse" });
+  const motion = { animation, visible };
+  panelMotions.set(panel, motion);
+  animation.onfinish = () => {
+    if (panelMotions.get(panel) !== motion) return;
+    panelMotions.delete(panel);
+    if (!motion.visible) hide();
+  };
+}
+
 function renderPolice(s, src, channels, change) {
-  // 1. Official Dual-Layout Police HUD (Intel Card + Major Event + Radio Strip)
+  const animate = (state.demo || !s.reduced_motion) && !window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
   const policeZone = $("police-zone");
   const policeList = $("police-radio-list");
   const policeCard = $("police-card");
   const policeMajor = $("police-major");
-  policeZone.dataset.pos = s.police_position || "topLeft";
-  const radioPos = s.police_radio_position || "same";
-  if (radioPos === "same" || radioPos === policeZone.dataset.pos) {
-    delete policeList.dataset.detached;
-  } else {
-    policeList.dataset.detached = radioPos;
+  if (change === "all") {
+    policeZone.classList.toggle("demo-motion", state.demo);
+    policeZone.dataset.pos = s.police_position || "topLeft";
+    const radioPos = s.police_radio_position || "same";
+    const detached = radioPos !== "same" && radioPos !== policeZone.dataset.pos;
+    policeZone.classList.toggle("split", detached && s.police_display_mode === 1);
+    if (detached) policeList.dataset.detached = radioPos;
+    else delete policeList.dataset.detached;
   }
 
   const policeLines = s.police_enabled
@@ -331,22 +503,7 @@ function renderPolice(s, src, channels, change) {
     : [];
   const policeAudioIds = new Set(policeLines.map((l) => l.audio_id).filter(Boolean));
 
-  if (change !== "police") replaceMarkup(policeList, policeLines.map((line) => {
-    const rawRole = String(line.speaker_role || "").trim().toLowerCase();
-    const role = (rawRole === "dispatcher" || rawRole === "dispatch" || rawRole === "central_dispatch" || rawRole === "中央调度") ? "dispatcher"
-      : (rawRole === "officer" || rawRole === "警员") ? "officer"
-      : (rawRole === "air_dispatch" || rawRole === "military" || rawRole === "air_unit") ? rawRole : "";
-    const roleName = ROLE_LABEL[role] || "警频";
-    const iconSvg = SVG_ICONS[role] || SVG_ICONS.radioWave;
-    const { primary, secondary } = pickText(line.original, line.translation);
-    return `<div class="police-line" data-role="${esc(role)}">
-      <div class="police-badge">${iconSvg}<span>${esc(roleName)}</span></div>
-      <div class="police-body">
-        <div class="police-zh">${esc(primary)}</div>
-        ${secondary ? `<div class="police-en">${esc(secondary)}</div>` : ""}
-      </div>
-    </div>`;
-  }).join(""));
+  if (change !== "police") moveRadioLines(policeList, policeLines, animate, change === "all");
 
   const pStatus = s.police_enabled && s.police_display_mode === 1 ? src.police : null;
   let hasPoliceCard = false;
@@ -396,8 +553,6 @@ function renderPolice(s, src, channels, change) {
     const isVisConfirmed = !vStale && (vState === "visual" || vState === "regained");
     const wantedState = actionObj?.state || wantedStyle?.state || (isVisConfirmed ? "pursuit" : vState === "lost" ? "visual_lost" : (vState === "reported" || vState === "suspected") ? "reported" : "responding");
     const wantedHeat = wantedState === "heat_known" || wantedState === "heat_unknown";
-    const accentColor = wantedState === "inactive" ? "#7a7f88" : wantedHeat ? "#ED2939" : (wantedState === "pursuit" || wantedState === "reported") ? "#FFFFFF" : "#999999";
-
     const visLabelMap = { visual: "目视追捕", regained: "重新目视", lost: "失去目视", reported: "接到报案", suspected: "疑似发现" };
     const visLabel = visLabelMap[vState] || (visual?.detail ? String(visual.detail) : (search ? "搜索通报" : ""));
     const searchLabel = search ? (search.state === "active" ? "搜寻中" : search.state === "ordered" ? "已下达搜索指令" : (search.label || "")) : "";
@@ -408,7 +563,8 @@ function renderPolice(s, src, channels, change) {
       ? (wantedState === "heat_known" ? "区域警戒 · 特征已知" : "区域警戒 · 特征未知")
       : ((visLabel + (mergeSearch ? " · " + searchLabel : "")) || (wantedState === "reported" ? "接到报案" : wantedState === "inactive" ? "各单位撤回" : "正在响应"));
     const primaryStamp = actionObj ? actionObj.updatedAt : (wantedStyle && (wantedHeat || !visual) ? wantedStyle.updatedAt : visual ? visual.updatedAt : undefined);
-    const headAge = fmtAge(primaryStamp, nowS);
+    const headAge = fmtAge(primaryStamp ?? (latestUpdate >= 0 ? latestUpdate : undefined), nowS);
+    const accentColor = "currentColor";
     const headIcon = wantedState === "inactive" ? SVG_ICONS.respondingDot(accentColor)
       : (wantedHeat || vState === "reported" || (wantedState === "reported" && !visual)) ? SVG_ICONS.reportedDoc(accentColor)
       : (vState === "visual" || vState === "regained") ? SVG_ICONS.visualEye(accentColor)
@@ -497,7 +653,7 @@ function renderPolice(s, src, channels, change) {
       }).join("");
       appHtml = `<div class="pc-app-sec">
         <div class="pc-app-head">
-          <span class="pc-app-title">警方掌握的外观</span>
+          <span class="pc-app-title">外观特征</span>
           ${identityInHeader ? `<span class="pc-id-badge">警方已确认身份</span>` : ""}
           ${threat ? `<span class="pc-threat ${threat.certainty === "confirmed" ? "confirmed" : ""}">${esc(threat.label)}</span>` : ""}
         </div>
@@ -549,41 +705,35 @@ function renderPolice(s, src, channels, change) {
       if (mAge >= 0 && mAge <= 6.5) {
         hasMajorEvent = true;
         const pct = Math.max(0, Math.min(100, (1 - mAge / 6.5) * 100));
-        policeMajor.innerHTML = `<span class="pm-icon">▲</span><span class="pm-label">${esc(major.label)}</span><span class="pm-tag">警情变更</span><div class="pm-bar" style="width:${pct.toFixed(1)}%"></div>`;
-        policeMajor.classList.add("visible");
+        if ($("pm-label").textContent !== major.label) {
+          $("pm-label").textContent = major.label;
+        }
+        $("pm-bar").style.transform = "scaleX(" + pct / 100 + ")";
       }
     }
 
-    const hasDetails = !!(factRows.length || appHtml || depsHtml);
     if (hasCoreFacts || depsHtml) {
       hasPoliceCard = true;
       policeCard.dataset.wanted = wantedState;
       policeCard.classList.toggle("resting", !policeLines.length && !hasMajorEvent);
-      replaceMarkup(policeCard, `
-        <div class="pc-header">
-          <span class="pc-header-icon">${headIcon}</span>
-          <span class="pc-headline">${esc(headline)}</span>
-          <span class="pc-age" style="color:${ageColor(primaryStamp, nowS)}">${esc(headAge.text)}</span>
-        </div>
+      replaceMarkup($("pc-icon"), headIcon);
+      if ($("pc-headline").textContent !== headline) $("pc-headline").textContent = headline;
+      if ($("pc-age").textContent !== headAge.text) $("pc-age").textContent = headAge.text;
+      updatePoliceDetails(policeCard, `
         ${search && visual && !mergeSearch ? `<div class="pc-search-sub">${esc(searchLabel)}</div>` : ""}
-        ${hasDetails ? `<div class="pc-divider"></div>` : ""}
         ${factRows.length ? `<div class="pc-facts">${factRows.join("")}</div>` : ""}
-        ${factRows.length && appHtml ? `<div class="pc-divider"></div>` : ""}
         ${appHtml}
-        ${(factRows.length || appHtml) && depsHtml ? `<div class="pc-divider"></div>` : ""}
         ${depsHtml}
-      `);
-      policeCard.classList.add("visible");
+      `.trim(), animate);
     }
   }
-  if (!hasPoliceCard) {
-    policeCard.classList.remove("visible");
-    replaceMarkup(policeCard, "");
-  }
-  if (!hasMajorEvent) {
-    policeMajor.classList.remove("visible");
-    policeMajor.innerHTML = "";
-  }
+  const slide = animate && change !== "all";
+  showPolicePanel(policeCard, hasPoliceCard, slide, () => {
+    updatePoliceDetails(policeCard, "", false);
+    $("pc-headline").textContent = "";
+    $("pc-age").textContent = "";
+  });
+  showPolicePanel(policeMajor, hasMajorEvent, slide, () => { $("pm-label").textContent = ""; });
 
   return !!(policeLines.length || hasPoliceCard || hasMajorEvent);
 }
@@ -629,15 +779,13 @@ function renderCaption(s, channels, hasMusic) {
   const mainItem = radioItem || npcItem || fallbackItem;
 
   const capPri = $("caption-primary");
-  $("caption-zone").classList.toggle("populated", !!mainItem);
   const capSec = $("caption-secondary");
   if (mainItem) {
     const kind = mainItem.source_kind || mainItem.channel || "";
     const prefix = kind === "radio" ? "电台：" : kind === "podcast" ? "播客：" : kind === "npc" ? "路人：" : "";
     const { primary, secondary } = pickText(mainItem.original, mainItem.translation);
-    const label = s.ui_style === "classic" ? prefix : prefix.replace("：", "");
     replaceMarkup(capPri, prefix
-      ? `<span class="caption-prefix ${esc(kind)}">${esc(label)}</span>${esc(primary)}`
+      ? `<span class="caption-prefix ${esc(kind)}">${esc(prefix)}</span>${esc(primary)}`
       : esc(primary));
     if (capSec.textContent !== secondary) capSec.textContent = secondary;
   } else {
@@ -649,6 +797,14 @@ function renderCaption(s, channels, hasMusic) {
 }
 
 function renderStatus() {
+  const hdmi = state.hdmi;
+  const waiting = hdmi && !hdmi.connected;
+  const silent = hdmi && hdmi.connected && hdmi.raw_dbfs < -85;
+  $("hdmi-help").textContent = !hdmi
+    ? "主机玩家请先在下方「显示器悬浮窗」填写电视 IP，再选「电视 HDMI」。"
+    : waiting ? "等待 " + hdmi.ip + " · 请在电视上选择「开启 HDMI 取音和字幕」，电脑端口 " + hdmi.port
+    : silent ? "已连接 · 暂无声音，请检查电视是否静音及 HDMI 信号源"
+    : "已接收 " + hdmi.ip + " · 原始 " + hdmi.raw_dbfs + " dBFS · 增益 " + hdmi.gain_db + " dB";
   const dot = $("status-dot");
   const lbl = $("status-label");
   const rs = state.resource_status || {};
@@ -666,6 +822,10 @@ function renderStatus() {
     dot.classList.add("error");
     lbl.textContent = "音频异常";
     $("standby-msg").textContent = state.audio_error;
+  } else if (!state.demo && (waiting || silent)) {
+    dot.classList.add("paused");
+    lbl.textContent = waiting ? "等待电视取音" : "HDMI 暂无声音";
+    $("standby-msg").textContent = $("hdmi-help").textContent;
   } else if (rs.stage === "error") {
     dot.classList.add("error");
     lbl.textContent = "引擎出错";
@@ -689,6 +849,7 @@ function renderStatus() {
   $("btn-pause").textContent = state.paused ? "继续" : "暂停";
   $("btn-pause").classList.toggle("active", state.paused);
   $("btn-demo").classList.toggle("active", state.demo);
+  $("btn-demo").textContent = state.demo ? "退出演示" : "演示";
 
   // Sync mobile companion header
   const mcDot = $("mc-dot");
@@ -724,7 +885,6 @@ function syncControlsFromSettings() {
     const val = String(s[key]);
     seg.querySelectorAll("button").forEach((btn) => {
       btn.classList.toggle("active", btn.dataset.val === val);
-      btn.setAttribute("aria-pressed", String(btn.dataset.val === val));
     });
   });
   const profiles = {
@@ -861,7 +1021,7 @@ async function loadDevices() {
     const data = await (await fetch("/api/devices")).json();
     const sel = $("sel-device");
     sel.innerHTML = (data.devices || []).map((d) => {
-      const tag = d.is_loopback ? "[系统回环]" : "[输入设备]";
+      const tag = d.index === -2 ? "[局域网]" : d.is_loopback ? "[系统回环]" : "[输入设备]";
       const def = d.is_default ? " ★" : "";
       const info = `${d.sample_rate}Hz/${d.channels}ch`;
       return `<option value="${d.index}">${esc(`${tag} ${d.name} (${info})${def}`)}</option>`;
@@ -917,10 +1077,22 @@ $("close-settings").onclick = closeDrawers;
 $("close-history").onclick = closeDrawers;
 $("backdrop").onclick = closeDrawers;
 
-$("btn-demo").onclick = () => {
-  state.demo = !state.demo;
+function setDemo(enabled) {
+  clearTimeout(demoTimer);
+  state.demo = enabled;
+  if (enabled) {
+    demoStartedAt = performance.now();
+    // Align half-second cues to the click, not the socket heartbeat.
+    const tick = () => {
+      renderAll("demo");
+      const elapsed = performance.now() - demoStartedAt;
+      demoTimer = setTimeout(tick, Math.ceil(500 - elapsed % 500));
+    };
+    demoTimer = setTimeout(tick, 500);
+  }
   renderAll();
-};
+}
+$("btn-demo").onclick = () => setDemo(!state.demo);
 $("btn-pause").onclick = async () => {
   await fetch("/api/pause", { method: "POST" });
 };
@@ -1098,6 +1270,7 @@ function connectWs() {
     try { msg = JSON.parse(ev.data); } catch { return; }
     switch (msg.type) {
       case "init":
+        state.hdmi = msg.hdmi || null;
         Object.assign(state.settings, msg.settings || {});
         state.paused = !!msg.paused;
         state.active_device_index = msg.active_device_index;
@@ -1147,7 +1320,7 @@ function connectWs() {
         break;
       case "clock":
         if (msg.clock_s) state.clock_s = msg.clock_s;
-        if (state.police || state.demo) renderAll("police");
+        if (state.police) renderAll("police");
         break;
       case "clear":
         state.caption = null;
@@ -1159,7 +1332,14 @@ function connectWs() {
         state.paused = !!msg.paused;
         renderStatus();
         break;
+      case "heartbeat":
+        if (msg.hdmi || state.hdmi) {
+          state.hdmi = msg.hdmi || null;
+          renderStatus();
+        }
+        break;
       case "device_changed":
+        state.hdmi = msg.hdmi || null;
         state.active_device_index = msg.device_index;
         state.active_device_name = msg.device_name || "";
         $("sel-device").value = String(msg.device_index);
@@ -1185,7 +1365,7 @@ function connectWs() {
   };
 }
 
-if (!stylePreview) setInterval(() => {
+setInterval(() => {
   if (state.wsConnected && performance.now() - lastMessageAt > 6500) {
     // A lost Wi-Fi link can leave a TCP connection half-open for a long time.
     const stale = ws;
@@ -1196,43 +1376,8 @@ if (!stylePreview) setInterval(() => {
     clearLiveHud();
     connectWs();
   }
-  if (state.demo) renderAll();
 }, 1000);
 
-// Style previews use the real HUD renderer with fixed sample data. They never
-// subscribe to the live service or attach an audio device.
-if (stylePreview) {
-  document.body.inert = true;
-  document.body.classList.add("sample");
-  state.settings.ui_style = urlParams.get("preview");
-  state.settings.reduced_motion = true;
-  state.wsConnected = true;
-  state.active_device_name = "HDMI · 48 kHz / 6 声道";
-  state.resource_status = { stage: "ready", message: "4 类字幕库已就绪" };
-  const sample = getDemoPayload();
-  state.clock_s = sample.clock_s;
-  state.police = { visual: sample.police.visual, search: sample.police.search,
-    wantedStyle: sample.police.wantedStyle, location: sample.police.location, mobility: sample.police.mobility };
-  state.caption = { channels: [
-    { source_kind: "radio", translation: "夜幕降临，海滨大道的好戏才刚刚开始。", original: "Night falls, and Ocean Drive is just getting started." },
-    { source_kind: "police", speaker_role: "dispatcher", translation: "各单位注意，目标正沿海岸向北行驶。", original: "All units, heading north along the coast." }
-  ] };
-  state.music = { title: "After the Rain", artist: "Sol Mar", current_index: 1, cues: [
-    { index: 0, translation: "雨停在街角", original: "The rain stops at the corner" },
-    { index: 1, translation: "霓虹落进海里", original: "Neon spills into the sea" },
-    { index: 2, translation: "我们一路向南", original: "We keep driving south" }
-  ] };
-  state.history = [
-    { time: "21:08:19", kind: "npc", translation: "嘿，今晚去码头吗？", original: "Hey, are we going to the pier tonight?" },
-    { time: "21:08:25", kind: "police", ...state.caption.channels[1] },
-    { time: "21:08:32", kind: "radio", ...state.caption.channels[0] }
-  ];
-  $("mc-tv-state").textContent = "运行中";
-  $("sel-device").innerHTML = "<option>HDMI · 48 kHz / 6 声道</option>";
-  updateMeter(.12, -18.4);
-  renderHistory();
-  if (urlParams.get("view") === "settings") $("drawer-settings").classList.add("open");
-}
 syncControlsFromSettings();
-renderAll();
-if (!stylePreview) connectWs();
+setDemo(urlParams.get("demo") === "1");
+connectWs();

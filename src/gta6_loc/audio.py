@@ -130,8 +130,8 @@ class PcmFormat:
     channel_mask: int
 
 
-class MultichannelAudioCapture:
-    """Captures native multichannel float32 PCM for GameSub VASR protocol 2."""
+class AudioCapture:
+    """Shared two-phase open/activate lifecycle for local and LAN sources."""
 
     def __init__(
         self,
@@ -146,7 +146,6 @@ class MultichannelAudioCapture:
         self.on_error = on_error
         self._stop_event = threading.Event()
         self._thread: threading.Thread | None = None
-        self._queue: queue.Queue[tuple[bytes, int, int]] = queue.Queue(maxsize=12)
         self._opened = threading.Event()
         self._activated = threading.Event()
         self.error = ""
@@ -180,6 +179,14 @@ class MultichannelAudioCapture:
         self._thread = None
 
     def _run(self) -> None:
+        raise NotImplementedError
+
+
+class MultichannelAudioCapture(AudioCapture):
+    """Captures native multichannel float32 PCM for GameSub VASR protocol 2."""
+
+    def _run(self) -> None:
+        self._queue: queue.Queue[tuple[bytes, int, int]] = queue.Queue(maxsize=12)
         p = stream = None
         try:
             p = pyaudio.PyAudio()

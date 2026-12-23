@@ -36,7 +36,7 @@ import java.nio.charset.StandardCharsets;
 
 public class HudOverlayService extends Service {
     private static final String TAG = "Gta6HudOverlay";
-    public static final String VERSION = "1.1.0";
+    public static final String VERSION = "1.2.0";
     public static final String PREFS = "gta6_hud_prefs";
     public static final String KEY_URL = "hud_url";
     public static final String KEY_AUTO_START = "auto_start";
@@ -422,6 +422,7 @@ public class HudOverlayService extends Service {
 
     @Override
     public void onDestroy() {
+        stopService(new Intent(this, HdmiAudioService.class));
         stopping = true;
         serviceRunning = false;
         cancelPendingAttach();

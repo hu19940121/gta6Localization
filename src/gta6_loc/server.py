@@ -18,6 +18,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from .audio import (
+    AudioCapture,
     AudioDeviceInfo,
     MultichannelAudioCapture,
     PcmFormat,
@@ -27,6 +28,7 @@ from .audio import (
 )
 from . import __version__
 from .config import GAMESUB_DIR, UserSettings, load_settings, save_settings
+from .hdmi import HdmiCapture, TV_DEVICE, tv_address
 from .tv_hud import control_tv_hud
 from .worker import GameSubWorkerBridge
 
@@ -41,7 +43,6 @@ class SettingsPatch(BaseModel):
     recognition_profile: Literal["precision", "balanced", "fast"] | None = None
     npc_mode: str | None = None
     size_preset: int | None = None
-    ui_style: Literal["classic", "coast", "cinema", "grid"] | None = None
     theme: str | None = None
     radio_enabled: bool | None = None
     npc_enabled: bool | None = None
@@ -116,7 +117,7 @@ class LocalizationRuntime:
         self._last_pcm_ts = 0.0
         self._idle_gap_sent = False
 
-        self.capture: MultichannelAudioCapture | None = None
+        self.capture: AudioCapture | None = None
         self.worker = GameSubWorkerBridge(
             GAMESUB_DIR,
             language=self.settings.language,
@@ -282,6 +283,9 @@ class LocalizationRuntime:
 
     async def reconnect_audio(self) -> bool:
         try:
+            if self.settings.device_key == TV_DEVICE.key or self.settings.device_index == TV_DEVICE.index:
+                await self.start_capture(TV_DEVICE)
+                return True
             devices = await asyncio.to_thread(list_audio_devices)
             key = self.settings.device_key
             chosen = next((d for d in devices if d.index == self.settings.device_index and
@@ -307,10 +311,17 @@ class LocalizationRuntime:
             return False
 
     async def start_capture(self, device: AudioDeviceInfo, *, persist: bool = False) -> None:
-        candidate = MultichannelAudioCapture(
-            device_index=device.index, on_pcm=self._on_pcm,
-            on_idle=self._on_audio_idle, on_error=self._on_audio_error,
-        )
+        callbacks = dict(on_pcm=self._on_pcm, on_idle=self._on_audio_idle, on_error=self._on_audio_error)
+        if device.index == TV_DEVICE.index:
+            # A live UDP socket cannot be opened twice on the same port.
+            if isinstance(self.capture, HdmiCapture) and not self.capture.error:
+                self.capture.reconnect(self.settings.tv_ip)
+                self.worker.reset_stream()
+                return
+            port = int(os.environ.get("GTA6_LOC_ACTIVE_PORT") or self.settings.port)
+            candidate = HdmiCapture(self.settings.host, port, self.settings.tv_ip, **callbacks)
+        else:
+            candidate = MultichannelAudioCapture(device_index=device.index, **callbacks)
         candidate.start()
         try:
             await asyncio.to_thread(candidate.wait_open)
@@ -344,7 +355,8 @@ class LocalizationRuntime:
         self.worker.reset_stream()
         candidate.activate()
         self.note(f"已连接音频设备 #{device.index}")
-        self.broadcast({"type": "device_changed", "device_index": device.index, "device_name": device.name})
+        self.broadcast({"type": "device_changed", "device_index": device.index, "device_name": device.name,
+                        "hdmi": self.hdmi_status()})
         self.broadcast({"type": "settings", "settings": settings.to_dict()})
 
     async def restart_worker(self, reason: str) -> None:
@@ -367,6 +379,10 @@ class LocalizationRuntime:
             if self.audio_error and time.monotonic() >= self._audio_retry_at:
                 await self.reconnect_audio()
 
+    def hdmi_status(self):
+        capture = self.capture
+        return capture.stats() if isinstance(capture, HdmiCapture) else None
+
     def diagnostics(self) -> dict[str, Any]:
         capture = self.capture
         worker = self.worker
@@ -374,6 +390,7 @@ class LocalizationRuntime:
         return {
             "version": __version__, "uptime_s": int(now - self.started_at), "clients": len(self.clients),
             "format": self.active_format, "audio_error": self.audio_error,
+            "hdmi": self.hdmi_status(),
             "queue_ms": round(capture.queue_ms, 1) if capture else None,
             "dropped_blocks": capture.dropped_blocks if capture else 0,
             "sanitized_blocks": capture.sanitized_blocks if capture else 0,
@@ -388,11 +405,20 @@ class LocalizationRuntime:
 
     def apply_settings(self, patch: dict[str, Any]) -> UserSettings:
         updated = replace(self.settings, **patch).sanitized()
+        change_tv = isinstance(self.capture, HdmiCapture) and updated.tv_ip != self.settings.tv_ip
+        if change_tv:
+            try:
+                tv_address(updated.tv_ip)
+            except ValueError as exc:
+                raise HTTPException(422, str(exc)) from exc
         key = self.active_device_key or updated.device_key
         if key:
             updated.device_offsets[key] = updated.offset_ms
         save_settings(updated)
         self.settings = updated
+        if change_tv:
+            self.capture.reconnect(updated.tv_ip)
+            self.worker.reset_stream()
 
         self.worker.update_runtime_config(
             recognition_profile=self.settings.recognition_profile,
@@ -412,6 +438,7 @@ class LocalizationRuntime:
             "active_device_index": self.active_device_index,
             "active_device_name": self.active_device_name,
             "active_format": self.active_format,
+            "hdmi": self.hdmi_status(),
             "audio_error": self.audio_error,
             "resource_status": self.worker.resource_status,
             "caption": self.worker.active_caption,
@@ -439,7 +466,7 @@ class LocalizationRuntime:
                 self._recovery_task = asyncio.create_task(self.recover())
             if now - last_heartbeat >= 2:
                 last_heartbeat = now
-                self.broadcast({"type": "heartbeat"})
+                self.broadcast({"type": "heartbeat", "hdmi": self.hdmi_status()})
             for ev in self.worker.prune_expired():
                 self.broadcast(ev)
             if self.worker.active_police is not None and now - last_police_tick >= 0.5:
@@ -470,7 +497,6 @@ async def index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html", headers={"Cache-Control": "no-store"})
 
 
-@app.get("/hud.css", include_in_schema=False)
 @app.get("/static/hud.css")
 async def static_css() -> FileResponse:
     return FileResponse(
@@ -480,7 +506,6 @@ async def static_css() -> FileResponse:
     )
 
 
-@app.get("/app.js", include_in_schema=False)
 @app.get("/static/app.js")
 async def static_js() -> FileResponse:
     return FileResponse(
@@ -490,28 +515,17 @@ async def static_js() -> FileResponse:
     )
 
 
-@app.get("/diagnostics.js", include_in_schema=False)
 @app.get("/static/diagnostics.js")
 async def diagnostics_js() -> FileResponse:
     return FileResponse(STATIC_DIR / "diagnostics.js", media_type="application/javascript",
                         headers={"Cache-Control": "no-store"})
 
 
-@app.get("/skins.css", include_in_schema=False)
-@app.get("/static/skins.css", include_in_schema=False)
-async def skins_css() -> FileResponse:
-    return FileResponse(STATIC_DIR / "skins.css", headers={"Cache-Control": "no-store"})
-
-
-# The comparison page also opens directly from the project folder while offline.
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
-
-
 @app.get("/api/devices")
 async def api_devices() -> dict[str, Any]:
     devices = await asyncio.to_thread(list_audio_devices)
     return {
-        "devices": [asdict(d) for d in devices],
+        "devices": [asdict(d) for d in [*devices, TV_DEVICE]],
         "active_device_index": runtime.active_device_index,
         "active_device_name": runtime.active_device_name,
     }
@@ -520,13 +534,13 @@ async def api_devices() -> dict[str, Any]:
 @app.post("/api/device")
 async def api_switch_device(req: DeviceSwitchRequest) -> dict[str, Any]:
     async with runtime.control_lock:
-        devices = await asyncio.to_thread(list_audio_devices)
+        devices = [TV_DEVICE] if req.device_index == TV_DEVICE.index else await asyncio.to_thread(list_audio_devices)
         device = next((d for d in devices if d.index == req.device_index), None)
         if device is None:
             raise HTTPException(404, "采集设备不存在，请刷新后重试")
         try:
             await runtime.start_capture(device, persist=True)
-        except (OSError, RuntimeError) as exc:
+        except (OSError, ValueError, RuntimeError) as exc:
             raise HTTPException(409, str(exc)) from exc
     return {"ok": True, "device_index": runtime.active_device_index, "device_name": runtime.active_device_name}
 
@@ -598,8 +612,7 @@ async def api_tv_hud(req: TvHudRequest) -> dict[str, Any]:
     tv_ip = (req.tv_ip if req.tv_ip is not None else runtime.settings.tv_ip).strip()
     if tv_ip and tv_ip != runtime.settings.tv_ip:
         async with runtime.control_lock:
-            runtime.settings.tv_ip = tv_ip
-            save_settings(runtime.settings)
+            await asyncio.to_thread(runtime.apply_settings, {"tv_ip": tv_ip})
         runtime.broadcast({"type": "settings", "settings": runtime.settings.to_dict()})
     active_port = int(os.environ.get("GTA6_LOC_ACTIVE_PORT") or runtime.settings.port)
     result = await asyncio.to_thread(control_tv_hud, req.action, tv_ip, active_port)
