@@ -17,7 +17,7 @@ function hud(search = "?theme=transparent") {
   function createNode() {
     const classes = new Set();
     return {
-      style: { setProperty() {} }, dataset: {}, children: [], addEventListener() {},
+      style: { setProperty(key, value) { this[key] = value; } }, dataset: {}, children: [], addEventListener() {},
       setAttribute(name, value) { this[name] = value; },
       remove() {
         if (!this.parent) return;
@@ -117,6 +117,7 @@ test("music hides NPC, later restores it and demo police card renders", () => {
 
 test("demo cycles through live HUD animations and resumes the latest real caption", () => {
   const { get, send, advance, calls } = hud();
+  get("demo-scene").value = "police";
   const button = get("btn-demo");
   const list = get("police-radio-list");
   send({ type: "settings", settings: { reduced_motion: true } });
@@ -307,4 +308,258 @@ test("profile hints follow server settings independently from NPC mode", () => {
   assert.match(get("profile-hint").textContent, /125 ms/);
   send({ type: "settings", settings: { recognition_profile: "balanced" } });
   assert.match(get("profile-hint").textContent, /250 ms/);
+});
+
+test("story song mission lyrics render cinematic mode, song 03 vertical Chinese and obstacle avoidance", () => {
+  const { send, get } = hud();
+  send({
+    type: "music",
+    music: {
+      visible: true,
+      audio_id: "mission:03",
+      lyrics_source: "mission",
+      title: "Story",
+      artist: "Artist",
+      current_index: 0,
+      cues: [{ index: 0, start_seconds: 0, end_seconds: 5, original: "Night falls", translation: "夜幕降临" }]
+    }
+  });
+  assert.ok(!get("music-zone").classList.contains("visible"));
+  assert.ok(get("mission-lyric-zone").classList.contains("visible"));
+  assert.equal(get("mission-lyric-zone").dataset.songKey, "03");
+  assert.ok(get("mission-lyric-box").classList.contains("vertical"));
+  assert.equal(get("mission-lyric-primary").textContent, "夜\n幕\n降\n临");
+  assert.equal(get("mission-lyric-original").textContent, "Night falls");
+
+  // Condensed song 12 uppercases English original
+  send({
+    type: "music",
+    music: {
+      visible: true,
+      audio_id: "mission:12a",
+      lyrics_source: "mission",
+      current_index: 0,
+      cues: [{ index: 0, start_seconds: 0, end_seconds: 5, original: "drive fast", translation: "疾驰" }]
+    }
+  });
+  assert.equal(get("mission-lyric-zone").dataset.songKey, "12");
+  assert.ok(!get("mission-lyric-box").classList.contains("vertical"));
+  assert.equal(get("mission-lyric-original").textContent, "DRIVE FAST");
+
+  // Clearing mission music hides cinematic layer
+  send({ type: "music", music: null });
+  assert.ok(!get("mission-lyric-zone").classList.contains("visible"));
+});
+
+test("radio interlude centers dim next lyric and bottom layout yields to bottom radio speech", () => {
+  const { send, get } = hud();
+  send({ type: "caption", caption: null });
+  send({
+    type: "music",
+    music: {
+      visible: true,
+      audio_id: "radio-song",
+      title: "Interlude Track",
+      artist: "Band",
+      current_index: -1,
+      position_seconds: 5,
+      cues: [
+        { index: 0, start_seconds: 0, end_seconds: 3, original: "Past", translation: "上一句" },
+        { index: 1, start_seconds: 8, end_seconds: 12, original: "Next", translation: "下一句" },
+        { index: 2, start_seconds: 13, end_seconds: 16, original: "After", translation: "再下一句" }
+      ]
+    }
+  });
+  assert.ok(get("music-zone").classList.contains("visible"));
+  assert.match(get("lyrics-lines").innerHTML, /lyric-item center-dim[\s\S]*下一句/);
+  assert.doesNotMatch(get("lyrics-lines").innerHTML, /lyric-item current/);
+
+  // Bottom lyrics temporarily yield when bottom radio caption is present, then resume
+  send({ type: "settings", settings: { music_position: "bottom", music_scale: 137 } });
+  assert.equal(get("music-zone").dataset.pos, "bottom");
+  assert.equal(get("hud").style["--music-scale"], "1.37");
+  assert.ok(!get("music-zone").classList.contains("preempted"));
+  send({ type: "caption", caption: { source_kind: "radio", original: "DJ", translation: "电台插播" } });
+  assert.ok(get("music-zone").classList.contains("preempted"));
+  send({ type: "caption", caption: null });
+  assert.ok(!get("music-zone").classList.contains("preempted"));
+});
+
+test("police support notice holds 2s before handing off to status board and resets on idle_timeout", () => {
+  const { send, get, advance } = hud();
+  send({
+    type: "police",
+    clock_s: 100,
+    status: {
+      visual: { state: "visual", updatedAt: 100 },
+      deployments: [{ unit: "路障", unitId: "roadblock", stage: "on_scene", updatedAt: 100 }]
+    }
+  });
+  assert.equal(get("police-card").dataset.wanted, "pursuit");
+  assert.ok(get("police-major").classList.contains("visible"));
+  assert.equal(get("police-major").dataset.kind, "support");
+  assert.equal(get("pm-label").textContent, "路障已设置");
+  assert.doesNotMatch(get("pc-details").innerHTML, /路障已设置/);
+
+  // After 2s handoff, notice collapses and deployment moves onto the status board
+  advance(2100);
+  assert.ok(!get("police-major").classList.contains("visible"));
+  assert.match(get("pc-details").innerHTML, /路障已设置/);
+
+  // Backend idle_timeout clears police state cleanly
+  send({ type: "police", clock_s: 225, status: null, reason: "idle_timeout" });
+  assert.ok(!get("police-card").classList.contains("visible"));
+  assert.equal(get("pc-details").innerHTML, "");
+});
+
+test("per-channel display modes and NPC styling work independently from global mode", () => {
+  const { send, get } = hud();
+  send({
+    type: "settings",
+    settings: {
+      display_mode: "zh",
+      npc_display_mode: "bilingual",
+      police_language_mode: "source",
+      police_radio_scale: 118,
+      police_radio_position: "aboveMinimap"
+    }
+  });
+  assert.equal(get("hud").style["--police-radio-scale"], "1.18");
+  assert.equal(get("police-radio-list").dataset.detached, "aboveMinimap");
+
+  send({ type: "caption", caption: { source_kind: "npc", original: "Watch it!", translation: "小心点！" } });
+  assert.equal(get("caption-zone").dataset.kind, "npc");
+  assert.match(get("caption-primary").innerHTML, /路人：.*小心点！/);
+  assert.equal(get("caption-secondary").textContent, "Watch it!");
+
+  send({ type: "caption", caption: { source_kind: "radio", original: "Radio EN", translation: "电台中文" } });
+  assert.equal(get("caption-zone").dataset.kind, "radio");
+  assert.match(get("caption-primary").innerHTML, /电台中文/);
+  assert.equal(get("caption-secondary").textContent, "");
+
+  send({ type: "caption", caption: { source_kind: "police", original: "Suspect fled", translation: "嫌犯逃逸", speaker_role: "officer" } });
+  assert.match(get("police-radio-list").children[0].innerHTML, /Suspect fled/);
+  assert.doesNotMatch(get("police-radio-list").children[0].innerHTML, /嫌犯逃逸/);
+});
+
+test("diagnostics renders native fallback status, languages and setup warnings", async () => {
+  const { get, ctx } = hud();
+  ctx.AbortController = AbortController;
+  ctx.fetch = async () => ({
+    ok: true,
+    json: async () => ({
+      version: "0.5.0",
+      recognition: { profile: "precision", channels: {} },
+      resources: { message: "Ready" },
+      native: { loaded: true, fallback_active: true, error: "旧版 DLL 已降级" },
+      languages: [{ locale: "zh-Hans", resources: ["radio", "music", "npc", "police_unified"] }],
+      setup_warnings: ["缺少语言包测试警告"],
+      profiles: [],
+      format: { sample_rate: 48000, channels: 2 },
+      queue_ms: 5,
+      clients: 1,
+      uptime_s: 12
+    })
+  });
+  get("drawer-settings").classList.add("open");
+  get("diagnostics").open = true;
+  await get("diagnostics").ontoggle();
+  assert.match(get("diag-stats").innerHTML, /旧版 DLL/);
+  assert.match(get("diag-stats").innerHTML, /zh-Hans\(4\)/);
+  assert.match(get("diag-health").textContent, /缺少语言包测试警告/);
+});
+
+test("all demo scenes loop, including interlude and all 17 cinematic styles", () => {
+  const { get, send, advance, calls, ctx } = hud("?demo=1");
+  send({ type: "settings", settings: { music_enabled: false, npc_enabled: false, police_enabled: false } });
+  assert.equal(get("police-card").dataset.wanted, "reported");
+  advance(5000);
+  assert.equal(get("pm-tag").textContent, "支援动态");
+  assert.equal(get("police-card").dataset.wanted, "pursuit");
+  advance(5000);
+  assert.equal(get("police-card").dataset.wanted, "visual_lost");
+  advance(8000);
+  assert.equal(get("caption-zone").dataset.kind, "radio");
+  advance(9000);
+  assert.equal(get("caption-zone").dataset.kind, "npc");
+  advance(9000);
+  assert.ok(get("music-zone").classList.contains("visible"));
+  advance(1000);
+  const first = get("lyrics-lines").innerHTML;
+  advance(3000);
+  assert.notEqual(first, get("lyrics-lines").innerHTML);
+  advance(3000);
+  assert.match(get("lyrics-lines").innerHTML, /center-dim/);
+  advance(9000);
+  for (let i = 1; i <= 17; i++) {
+    assert.equal(get("mission-lyric-zone").dataset.songKey, String(i).padStart(2, "0"));
+    assert.ok(get("mission-lyric-zone").classList.contains("visible"));
+    assert.equal(get("mission-lyric-box").classList.contains("vertical"), i === 3);
+    advance(3000);
+  }
+  assert.equal(get("police-card").dataset.wanted, "reported");
+  assert.ok(!get("mission-lyric-zone").classList.contains("visible"));
+  get("btn-demo").onclick();
+  assert.equal(vm.runInContext("state.settings.music_enabled", ctx), false);
+  assert.ok(!get("music-zone").classList.contains("visible"));
+  assert.deepEqual(calls, []);
+});
+
+test("TV scene URL, local scene switching and both remote controls", async () => {
+  const { get, advance, calls } = hud("?theme=transparent&demo=1&scene=npc");
+  assert.equal(get("caption-zone").dataset.kind, "npc");
+  advance(18000);
+  assert.equal(get("caption-zone").dataset.kind, "npc");
+  get("demo-scene").value = "mission";
+  get("demo-scene").onchange();
+  assert.equal(get("mission-lyric-zone").dataset.songKey, "01");
+  for (const prefix of ["mc", "btn"]) {
+    get(prefix + "-tv-scene").value = "music";
+    await get(prefix + "-tv-demo").onclick();
+    assert.equal(calls.at(-1).scene, "music");
+    assert.equal(calls.at(-1).action, "demo");
+    await get(prefix + "-tv-start").onclick();
+    assert.equal(calls.at(-1).action, "start");
+    assert.ok(!("scene" in calls.at(-1)));
+  }
+});
+
+test("six font sliders preview independently, coalesce drag updates and reset", async () => {
+  const { get, ctx, send, calls } = hud();
+  const control = key => vm.runInContext('fontControls.get("' + key + '")', ctx);
+  const { slider, reset } = control("npc_scale");
+  assert.equal(get("font-rows").children.length, 3);
+  assert.equal(slider.min, "50");
+  assert.equal(slider.max, "200");
+  send({ type: "settings", settings: { radio_scale: 112, police_card_scale: 118 } });
+  for (const value of ["116", "140", "167"]) {
+    slider.value = value;
+    slider.oninput();
+  }
+  assert.equal(calls.length, 0);
+  assert.equal(reset.textContent, "167%");
+  assert.equal(get("hud").style["--npc-scale"], "1.67");
+  assert.equal(get("hud").style["--radio-scale"], "1.12");
+  send({ type: "settings", settings: { npc_scale: 110 } });
+  assert.equal(slider.value, "167");
+  await slider.onchange();
+  assert.deepEqual(calls, [{ npc_scale: 167 }]);
+  await reset.onclick();
+  assert.equal(slider.value, "100");
+  assert.equal(control("police_card_scale").slider.value, "118");
+  await get("reset-fonts").onclick();
+  assert.deepEqual(calls.at(-1), { radio_scale: 100, npc_scale: 100, music_scale: 100,
+    mission_scale: 100, police_radio_scale: 100, police_card_scale: 100 });
+});
+
+test("vertical story lyric font and line spacing scale independently from radio lyrics", () => {
+  const { send, get } = hud();
+  send({ type: "music", music: { lyrics_source: "mission", audio_id: "mission:03",
+    current_index: 0, cues: [{ index: 0, translation: "月光" }] } });
+  const style = get("mission-lyric-primary").style;
+  const size = parseFloat(style.fontSize);
+  send({ type: "settings", settings: { mission_scale: 150, music_scale: 75 } });
+  assert.equal(parseFloat(style.fontSize), size * 1.5);
+  assert.equal(style.lineHeight, "61.5px");
+  assert.equal(get("hud").style["--music-scale"], "0.75");
 });

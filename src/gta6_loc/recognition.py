@@ -1,7 +1,8 @@
 """Web HUD acquisition profiles, installed only inside our GameSub subprocess.
 
 Keep the upstream package replaceable. Normal ticks, police verification, the
-optional streaming index and NPC admission all stay with the upstream owners.
+optional streaming index, mission focus probes and NPC admission all stay with
+the upstream owners.
 """
 from __future__ import annotations
 
@@ -12,6 +13,7 @@ import time
 import numpy as np
 
 from gamesub import multi, veyra_worker
+from gamesub.config import MISSION_SEARCH_INTERVAL
 from gamesub.media_balance import media_stereo_suppressed
 
 
@@ -61,6 +63,7 @@ class HudStream(veyra_worker._Stream):
         # At 44100 Hz a rounded-down 125 ms tick makes four ticks shorter
         # than 500 ms and the channel can reject a full scan as premature.
         self.interval = math.ceil(cfg.interval * self.rate)
+        self.focus_interval = max(1, math.ceil(MISSION_SEARCH_INTERVAL * self.rate))
 
 
 class AdaptiveChannel(multi.Channel):
@@ -83,17 +86,22 @@ class AdaptiveChannel(multi.Channel):
         with self.cv:
             if self.closed or self.error:
                 return
-            # Upstream retains its own schedule. An extra scan must never move
-            # a normal tick or displace an already queued observation.
+            # Upstream retains its own schedule (normal tick, 250 ms media_check,
+            # or 125 ms mission focus probe). An extra scan must never move a
+            # normal tick or displace an already queued observation.
             setattr(window, "hud_" + self.resource.id, (self.profile, self.stats))
             previous = self.pending
             super().submit(window)
             if self.pending is not None and self.pending is not previous:
                 self._submitted += 1
             if self.pending is not None:
-                self.last_scan = window.end
+                if not getattr(self, "focus_pending", False):
+                    self.last_scan = window.end
                 return
             if not self.ready.is_set() or self.npc_result is not None:
+                return
+            # Leave story-song 125 ms focus polling completely owned by upstream.
+            if getattr(self, "mission_waiting", False):
                 return
             npc = self.resource.id == "npc"
             line = self.published.line
@@ -150,6 +158,11 @@ class MediaEngine(multi.Engine):
         return result
 
     def _apply_evidence(self, evidence, end, level, silent, start, **kwargs):
+        # Upstream confirm_media() runs with an explicit trial tracker; never
+        # alter its candidate verification or trigger extra front-pair retries.
+        if kwargs.get("tracker") is not None:
+            self.accepted = True
+            return super()._apply_evidence(evidence, end, level, silent, start, **kwargs)
         window = self.lib.query_cache
         resource = "music" if self.song_channel else "radio"
         profile = getattr(window, "hud_" + resource, None)

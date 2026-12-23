@@ -6,7 +6,7 @@
   <title>GTA 6 离线字幕 HUD</title>
   <link rel="stylesheet" href="/static/hud.css" />
 </head>
-<body data-theme="dark" data-size="1">
+<body data-theme="dark">
   <div id="hud">
     <!-- Top floating controls -->
     <div id="toolbar">
@@ -16,6 +16,7 @@
         <span class="mini-meter" title="音频电平"><i id="mini-meter-fill"></i></span>
       </div>
       <div style="display:flex;gap:5px;align-items:center">
+        <select id="demo-scene" aria-label="本机演示场景"></select>
         <button id="btn-demo" class="tb-btn" type="button">演示</button>
         <button id="btn-history" class="tb-btn" type="button">历史</button>
         <button id="btn-pause" class="tb-btn" type="button">暂停</button>
@@ -43,23 +44,31 @@
         <div id="pc-details"></div>
       </div>
       <div id="police-major">
-        <span class="pm-tag">警情变更</span>
+        <span id="pm-tag" class="pm-tag">警情变更</span>
         <span id="pm-label"></span>
         <div id="pm-bar"></div>
       </div>
       <div id="police-radio-list" class="police-radio-list"></div>
     </section>
 
-    <!-- Radio Lyrics Rail (right) -->
-    <section id="music-zone" aria-label="电台歌词">
+    <!-- Radio Lyrics Rail (right / left / top / bottom) -->
+    <section id="music-zone" data-pos="right" aria-label="电台歌词">
       <div class="music-meta">
         <div class="music-title-row">
-          <span class="eq-bars"><i></i><i></i><i></i></span>
+          <span class="eq-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
           <span id="music-title" class="music-title"></span>
         </div>
         <div id="music-artist" class="music-artist"></div>
       </div>
       <div id="lyrics-lines" class="lyrics-lines"></div>
+    </section>
+
+    <!-- Story Song Synced Cinematic Lyrics (1920x1080 stage, active only for lyrics_source === "mission") -->
+    <section id="mission-lyric-zone" aria-label="剧情歌曲歌词">
+      <div id="mission-lyric-box">
+        <div id="mission-lyric-primary"></div>
+        <div id="mission-lyric-original"></div>
+      </div>
     </section>
 
     <!-- Main Subtitle Zone (bottom or top center) -->
@@ -114,8 +123,10 @@
         <span>显示器悬浮窗遥控</span>
         <span id="mc-tv-state" class="mc-pill">未检测</span>
       </div>
+      <label class="demo-picker">演示场景<select id="mc-tv-scene"></select></label>
+      <div class="demo-hint">演示会临时显示对应频道，点「实时字幕」退出。</div>
       <div class="tv-btn-grid">
-        <button class="tb-btn tv-primary" id="mc-tv-start" type="button">开启 HUD</button>
+        <button class="tb-btn tv-primary" id="mc-tv-start" type="button">实时字幕</button>
         <button class="tb-btn" id="mc-tv-demo" type="button">演示</button>
         <button class="tb-btn" id="mc-tv-reload" type="button">刷新</button>
         <button class="tb-btn" id="mc-tv-stop" type="button">隐藏</button>
@@ -150,6 +161,7 @@
   <aside id="drawer-settings" class="drawer" aria-label="设置">
     <div class="drawer-head">
       <h2>字幕 HUD 设置</h2>
+      <button class="tb-btn" id="jump-fonts" type="button" aria-controls="font-panel">Aa 字号</button>
       <button class="tb-btn" id="close-settings" type="button">关闭</button>
     </div>
     <div class="drawer-body">
@@ -206,7 +218,7 @@
             <div class="diag-caption" id="diag-matches"></div>
             <div class="diag-caption">资源包标称值 · 扫描间隔 / 预热</div>
             <div id="diag-channels"></div>
-            <div class="diag-caption">引擎可调整预热和扫描节奏。字幕音频年龄取自最近一次命中的音频时间戳，请求往返含服务端耗时。</div>
+            <div class="diag-caption" id="diag-install-hint">资源与语言包需手动放入 GameSub/（v2.2.6.1 识别库 + v1.3.0 语言包），详见 docs/upstream-2.2.6.1.md。</div>
             <div class="diag-actions">
               <button type="button" class="tb-btn" id="reconnect-audio">重连音频</button>
               <button type="button" class="tb-btn" id="restart-worker">重启引擎</button>
@@ -216,25 +228,70 @@
         </div>
       </div>
 
+      <div id="font-panel" tabindex="-1">
+        <div class="font-heading">
+          <h3>字幕大小</h3>
+          <button class="tb-btn" id="reset-fonts" type="button">全部还原</button>
+        </div>
+        <div class="card-group font-card">
+          <div class="font-tip">拖动同步预览，点百分比还原单项</div>
+          <div id="font-rows"></div>
+          <div class="font-limits">50% – 200% · 剧情歌词会根据画面空间自动适配</div>
+        </div>
+      </div>
+
       <div>
         <div class="sec-title">显示与主题</div>
         <div class="card-group">
           <div class="field-row">
-            <span>字幕语言</span>
+            <span>全局字幕语言</span>
             <div class="seg" data-seg="display_mode">
               <button data-val="bilingual" type="button">双语</button>
               <button data-val="zh" type="button">中文</button>
               <button data-val="source" type="button">原文</button>
             </div>
           </div>
-          <div class="field-row">
-            <span>字号大小</span>
-            <div class="seg" data-seg="size_preset">
-              <button data-val="0" type="button">小</button>
-              <button data-val="1" type="button">标准</button>
-              <button data-val="2" type="button">大</button>
+          <details class="sub-group" id="per-channel-lang-group">
+            <summary>分频道字幕显示（独立覆盖全局）</summary>
+            <div class="sub-group-body">
+              <div class="field-row">
+                <span>电台与播客</span>
+                <div class="seg seg-sm" data-seg="radio_display_mode">
+                  <button data-val="inherit" type="button">全局</button>
+                  <button data-val="bilingual" type="button">双语</button>
+                  <button data-val="zh" type="button">中文</button>
+                  <button data-val="source" type="button">原文</button>
+                </div>
+              </div>
+              <div class="field-row">
+                <span>路人 NPC</span>
+                <div class="seg seg-sm" data-seg="npc_display_mode">
+                  <button data-val="inherit" type="button">全局</button>
+                  <button data-val="bilingual" type="button">双语</button>
+                  <button data-val="zh" type="button">中文</button>
+                  <button data-val="source" type="button">原文</button>
+                </div>
+              </div>
+              <div class="field-row">
+                <span>电台与剧情歌词</span>
+                <div class="seg seg-sm" data-seg="music_display_mode">
+                  <button data-val="inherit" type="button">全局</button>
+                  <button data-val="bilingual" type="button">双语</button>
+                  <button data-val="zh" type="button">中文</button>
+                  <button data-val="source" type="button">原文</button>
+                </div>
+              </div>
+              <div class="field-row">
+                <span>警用电台</span>
+                <div class="seg seg-sm" data-seg="police_language_mode">
+                  <button data-val="inherit" type="button">全局</button>
+                  <button data-val="bilingual" type="button">双语</button>
+                  <button data-val="zh" type="button">中文</button>
+                  <button data-val="source" type="button">原文</button>
+                </div>
+              </div>
             </div>
-          </div>
+          </details>
           <div class="field-row">
             <span>背景模式</span>
             <div class="seg" data-seg="theme">
@@ -249,16 +306,6 @@
               <button data-val="bottom" type="button">底部</button>
               <button data-val="top" type="button">顶部</button>
             </div>
-          </div>
-          <div class="field-col">
-            <div class="field-row">
-              <span>下边主字幕大小 (不影响警频/歌词)</span>
-              <span style="display:flex;align-items:center;gap:6px">
-                <b id="cap-scale-val" style="font-family:var(--font-en)">100%</b>
-                <button class="tb-btn" id="btn-cap-scale-reset" type="button">还原</button>
-              </span>
-            </div>
-            <input id="rng-cap-scale" type="range" min="50" max="180" step="5" value="100" />
           </div>
           <div class="field-col">
             <div class="field-row">
@@ -278,12 +325,15 @@
               <button data-val="deep" type="button">深邃</button>
             </div>
           </div>
-          <div class="field-row">
-            <span>字库简繁</span>
-            <div class="seg" data-seg="language">
-              <button data-val="zh-Hans" type="button">简体</button>
-              <button data-val="zh-Hant" type="button">繁體</button>
+          <div class="field-col">
+            <div class="field-row">
+              <span>字幕语言包 (GameSub/languages/)</span>
+              <div class="seg" data-seg="language" id="seg-language">
+                <button data-val="zh-Hans" type="button">简体</button>
+                <button data-val="zh-Hant" type="button">繁體</button>
+              </div>
             </div>
+            <div class="diag-caption" id="lang-pack-hint">需手动下载 v1.3.0 语言包解压至 GameSub/languages/。</div>
           </div>
           <div class="field-col">
             <div class="field-row">
@@ -315,8 +365,10 @@
             </div>
             <input id="inp-tv-ip" class="text-input" type="text" placeholder="例如 192.168.1.100" />
           </div>
+          <label class="demo-picker">演示场景<select id="btn-tv-scene"></select></label>
+          <div class="demo-hint">演示会临时显示对应频道，点「实时字幕」退出。</div>
           <div class="tv-btn-grid">
-            <button class="tb-btn tv-primary" id="btn-tv-start" type="button">开启 HUD</button>
+            <button class="tb-btn tv-primary" id="btn-tv-start" type="button">实时字幕</button>
             <button class="tb-btn" id="btn-tv-demo" type="button">演示</button>
             <button class="tb-btn" id="btn-tv-reload" type="button">刷新</button>
             <button class="tb-btn" id="btn-tv-stop" type="button">隐藏</button>
@@ -338,18 +390,27 @@
             <span class="switch"><input type="checkbox" id="chk-npc" checked /><span></span></span>
           </label>
           <label class="field-row">
-            <span>电台歌曲歌词</span>
+            <span>电台与剧情歌曲歌词</span>
             <span class="switch"><input type="checkbox" id="chk-music" checked /><span></span></span>
           </label>
           <label class="field-row">
             <span>警用电台与警情</span>
             <span class="switch"><input type="checkbox" id="chk-police" checked /><span></span></span>
           </label>
+          <div class="field-row">
+            <span>电台歌词位置</span>
+            <div class="seg seg-sm" data-seg="music_position">
+              <button data-val="right" type="button">右侧</button>
+              <button data-val="left" type="button">左侧</button>
+              <button data-val="top" type="button">顶部</button>
+              <button data-val="bottom" type="button">底部</button>
+            </div>
+          </div>
         </div>
       </div>
 
       <div>
-        <div class="sec-title">高级识别策略</div>
+        <div class="sec-title">警频与高级识别策略</div>
         <div class="card-group">
           <div class="field-row">
             <span>警频界面</span>
@@ -365,12 +426,16 @@
               <button data-val="bottomRight" type="button">右下角</button>
             </div>
           </div>
-          <div class="field-row">
-            <span>警频播报条位置</span>
-            <div class="seg" data-seg="police_radio_position">
+          <div class="field-col">
+            <div class="field-row">
+              <span>警频播报条位置</span>
+            </div>
+            <div class="seg seg-wrap" data-seg="police_radio_position">
               <button data-val="same" type="button">跟随</button>
               <button data-val="topLeft" type="button">左上</button>
               <button data-val="bottomRight" type="button">右下</button>
+              <button data-val="aboveMinimap" type="button">小地图上</button>
+              <button data-val="belowWanted" type="button">通缉下</button>
             </div>
           </div>
           <div class="field-row">

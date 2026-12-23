@@ -112,7 +112,7 @@ def _run_adb(adb: str, args: list[str], timeout: float = 8.0) -> tuple[int, str]
         return 1, f"无法执行 ADB: {exc}"
 
 
-def control_tv_hud(action: str, tv_ip: str, port: int) -> dict[str, Any]:
+def control_tv_hud(action: str, tv_ip: str, port: int, scene: str = "all") -> dict[str, Any]:
     ip = (tv_ip or "").strip()
     if not ip or not _HOST_RE.match(ip):
         return {"ok": False, "running": None, "message": "请先填写有效的显示器局域网 IP（如 192.168.x.x）"}
@@ -120,7 +120,7 @@ def control_tv_hud(action: str, tv_ip: str, port: int) -> dict[str, Any]:
     host = _extract_host(ip)
     lan_ip = get_lan_ip()
     live_url = f"http://{lan_ip}:{port}/?theme=transparent"
-    demo_url = f"{live_url}&demo=1"
+    demo_url = f"{live_url}&demo=1&scene={urllib.parse.quote(scene, safe='')}"
 
     # 1. Always try ADB-free LAN HTTP control first (fast ~20ms, works with Developer Mode OFF).
     http_res = _try_http_control(host, action, live_url, demo_url)

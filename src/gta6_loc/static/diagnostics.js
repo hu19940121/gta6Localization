@@ -14,13 +14,31 @@
       esc(String(value)) + "</" + tags[1] + ">").join(""));
   }
 
+  function nativeSummary(n) {
+    if (!n) return "未知";
+    if (n.loaded && !n.fallback_active) return "完整原生加速（v2.2.6.1）";
+    if (n.loaded) return "旧版 DLL · 已降级兼容";
+    return "Python/SciPy 降级运行";
+  }
+
   function render(d, rtt) {
     const fmt = d.format;
-    const rs = d.resources;
-    const warning = d.failure || d.audio_error || (rs.issues || []).map(i => i.channel + " · " + i.message).join(" / ");
+    const rs = d.resources || {};
+    const warnings = [
+      d.failure,
+      d.audio_error,
+      ...(d.setup_warnings || []),
+      ...(rs.issues || []).map(i => i.channel + " · " + i.message)
+    ].filter(Boolean);
+    const warning = warnings.join(" / ");
     health.textContent = warning || (state.paused ? "识别已暂停" : rs.message);
     health.classList.toggle("warning", !!warning);
     $("diag-version").textContent = "v" + d.version;
+
+    const langText = Array.isArray(d.languages) && d.languages.length
+      ? d.languages.map(p => `${p.locale}(${(p.resources || []).length})`).join(" · ")
+      : "未检测到";
+
     showRows($("diag-stats"), [
       ["运行时长 / 连接", Math.floor(d.uptime_s / 60) + " 分 " + d.uptime_s % 60 + " 秒 · " + d.clients + " 端"],
       ["采集格式", fmt ? fmt.sample_rate + " Hz · " + fmt.channels + " 声道" : "等待设备"],
@@ -29,6 +47,8 @@
         ["距上次收包", ms(d.hdmi.last_packet_ms)],
         ["原始电平 / 增益", d.hdmi.connected ? d.hdmi.raw_dbfs + " dBFS / " + d.hdmi.gain_db + " dB" : "等待电视"]
       ] : []),
+      ...(d.native ? [["原生加速", nativeSummary(d.native)]] : []),
+      ...(Array.isArray(d.languages) ? [["已安装语言包", langText]] : []),
       ["最近采集排队", ms(d.queue_ms)],
       ["采集丢弃 / 修复", d.dropped_blocks + " / " + d.sanitized_blocks + " 块"],
       ["引擎前丢弃", d.worker_dropped_frames + " 帧"],
@@ -37,6 +57,7 @@
       ["请求往返", ms(rtt)],
       ["引擎重启", d.restarts + " 次"]
     ], ["dt", "dd"]);
+
     const metrics = d.recognition || {};
     const modes = { precision: "精准", balanced: "均衡", fast: "极速" };
     const scans = Object.entries(metrics.channels || {});
@@ -49,11 +70,16 @@
         count("front") + " · 负载限速 " + count("throttled")
       : "等待引擎报告扫描统计…";
     const issues = new Set((rs.issues || []).map(i => i.channel));
-    showRows($("diag-channels"), d.profiles.map(p => {
+    showRows($("diag-channels"), (d.profiles || []).map(p => {
       const ready = (rs.stage === "ready" || rs.stage === "partial") && (rs.channels || []).includes(p.id);
       const status = issues.has(p.id) ? "异常" : ready ? "就绪" : "待确认";
       return [(labels[p.id] || p.id) + " · " + status, ms(p.interval_ms) + " / " + ms(p.warmup_ms)];
     }), ["span", "b"]);
+
+    if ($("diag-install-hint")) {
+      const nativeHint = d.native && d.native.fallback_active && d.native.error ? d.native.error + " " : "";
+      $("diag-install-hint").textContent = nativeHint + "资源与语言包需手动放入 GameSub/（v2.2.6.1 识别库 + v1.3.0 语言包），详见 docs/upstream-2.2.6.1.md。";
+    }
   }
 
   async function refresh() {

@@ -30,7 +30,7 @@ from . import __version__
 from .config import GAMESUB_DIR, UserSettings, load_settings, save_settings
 from .hdmi import HdmiCapture, TV_DEVICE, tv_address
 from .tv_hud import control_tv_hud
-from .worker import GameSubWorkerBridge
+from .worker import GameSubWorkerBridge, list_installed_languages
 
 STATIC_DIR = Path(__file__).parent / "static"
 FONTS_DIR = GAMESUB_DIR / "ui" / "fonts"
@@ -39,10 +39,20 @@ FONTS_DIR = GAMESUB_DIR / "ui" / "fonts"
 class SettingsPatch(BaseModel):
     language: str | None = None
     display_mode: str | None = None
+    radio_display_mode: str | None = None
+    npc_display_mode: str | None = None
+    music_display_mode: str | None = None
+    police_language_mode: str | None = None
     offset_ms: int | None = None
     recognition_profile: Literal["precision", "balanced", "fast"] | None = None
     npc_mode: str | None = None
-    size_preset: int | None = None
+    radio_scale: int | None = None
+    npc_scale: int | None = None
+    music_scale: int | None = None
+    mission_scale: int | None = None
+    police_radio_scale: int | None = None
+    police_card_scale: int | None = None
+    music_position: str | None = None
     theme: str | None = None
     radio_enabled: bool | None = None
     npc_enabled: bool | None = None
@@ -53,7 +63,6 @@ class SettingsPatch(BaseModel):
     police_radio_position: str | None = None
     caption_position: str | None = None
     caption_offset_y: int | None = None
-    caption_scale: int | None = None
     hud_contrast: str | None = None
     police_fast_scan: bool | None = None
     media_stereo_filter: bool | None = None
@@ -66,6 +75,7 @@ class DeviceSwitchRequest(BaseModel):
 
 
 class TvHudRequest(BaseModel):
+    scene: Literal["all", "police", "radio", "npc", "music", "mission"] = "all"
     action: str  # start | demo | reload | stop | status
     tv_ip: str | None = None
 
@@ -77,9 +87,14 @@ def channel_profiles() -> list[dict[str, Any]]:
         for resource in manifest["resources"]:
             if not resource.get("enabled", True):
                 continue
-            row = {"id": resource["id"]}
+            row: dict[str, Any] = {
+                "id": resource["id"],
+                "revision": str(resource.get("revision") or ""),
+                "backend": str(resource.get("backend") or "landmark"),
+            }
             try:
-                config = json.loads((GAMESUB_DIR / resource["config"]).read_text(encoding="utf-8"))
+                cfg_ref = resource["config"]
+                config = json.loads((GAMESUB_DIR / cfg_ref).read_text(encoding="utf-8")) if isinstance(cfg_ref, str) else cfg_ref
                 row.update(interval_ms=round(1000 * config["interval"]), warmup_ms=round(1000 * config["warmup"]))
             except (OSError, ValueError, KeyError, TypeError):
                 pass
@@ -174,6 +189,12 @@ class LocalizationRuntime:
                 message = {**message, "history_added": added}
         elif kind == "resource_status":
             self.note(message["status"]["message"])
+        elif kind == "police" and message.get("reason"):
+            reason = message["reason"]
+            if reason == "idle_timeout":
+                self.note("警情已清空 · 连续 120 秒无有效更新")
+            elif reason == "suspect_down":
+                self.note("警情已重置 · 追捕结束")
         elif kind == "audio_error":
             self.note(message["message"])
         if not self.clients:
@@ -400,7 +421,12 @@ class LocalizationRuntime:
             "caption_age_ms": worker.last_caption_age_ms,
             "recognition": worker.metrics,
             "restarts": self.restarts, "failure": worker.failure_reason(),
-            "resources": worker.resource_status, "profiles": self.profiles, "events": list(self.log),
+            "resources": worker.resource_status, "profiles": channel_profiles() or self.profiles,
+            "native": worker.native_info,
+            "languages": list_installed_languages(GAMESUB_DIR),
+            "setup_warnings": worker.setup_warnings(),
+            "manual_install_guide": "docs/upstream-2.2.6.1.md",
+            "events": list(self.log),
         }
 
     def apply_settings(self, patch: dict[str, Any]) -> UserSettings:
@@ -441,6 +467,7 @@ class LocalizationRuntime:
             "hdmi": self.hdmi_status(),
             "audio_error": self.audio_error,
             "resource_status": self.worker.resource_status,
+            "installed_languages": list_installed_languages(GAMESUB_DIR),
             "caption": self.worker.active_caption,
             "music": self.worker.active_music,
             "police": self.worker.active_police,
@@ -550,6 +577,15 @@ async def api_diagnostics() -> dict[str, Any]:
     return runtime.diagnostics()
 
 
+@app.get("/api/languages")
+async def api_languages() -> dict[str, Any]:
+    return {
+        "active": runtime.settings.language,
+        "languages": list_installed_languages(GAMESUB_DIR),
+        "setup_warnings": runtime.worker.setup_warnings(),
+    }
+
+
 @app.post("/api/restart")
 async def api_restart() -> dict[str, bool]:
     async with runtime.control_lock:
@@ -595,7 +631,7 @@ async def api_toggle_pause() -> dict[str, Any]:
 @app.post("/api/reset")
 async def api_reset() -> dict[str, Any]:
     async with runtime.control_lock:
-        runtime.worker.reset_stream()
+        runtime.worker.reset_stream(clear_mission_session=True)
     return {"ok": True}
 
 
@@ -615,7 +651,7 @@ async def api_tv_hud(req: TvHudRequest) -> dict[str, Any]:
             await asyncio.to_thread(runtime.apply_settings, {"tv_ip": tv_ip})
         runtime.broadcast({"type": "settings", "settings": runtime.settings.to_dict()})
     active_port = int(os.environ.get("GTA6_LOC_ACTIVE_PORT") or runtime.settings.port)
-    result = await asyncio.to_thread(control_tv_hud, req.action, tv_ip, active_port)
+    result = await asyncio.to_thread(control_tv_hud, req.action, tv_ip, active_port, req.scene)
     runtime.broadcast({"type": "tv_hud_status", "status": result})
     return result
 
