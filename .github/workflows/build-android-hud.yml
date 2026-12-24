@@ -145,15 +145,41 @@ jobs:
             dist-apk/SHA256SUMS.txt
           retention-days: 30
 
-      - name: Attach APK to GitHub Release
-        if: github.event_name == 'release'
+      - name: Publish or update APK GitHub Release
+        if: github.event_name == 'release' || github.ref == 'refs/heads/main'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: ${{ github.event.release.tag_name }}
+          EVENT_NAME: ${{ github.event_name }}
+          EVENT_RELEASE_TAG: ${{ github.event.release.tag_name }}
         run: |
           set -euo pipefail
-          gh release upload "$RELEASE_TAG" \
-            dist-apk/gta6-hud-overlay.apk \
-            dist-apk/SHA256SUMS.txt \
-            --clobber
+          if [[ "$EVENT_NAME" == "release" ]]; then
+            TARGET_TAG="$EVENT_RELEASE_TAG"
+            gh release upload "$TARGET_TAG" \
+              dist-apk/gta6-hud-overlay.apk \
+              dist-apk/SHA256SUMS.txt \
+              --clobber
+          else
+            TARGET_TAG="apk-v${APK_VERSION}"
+            NOTES_FILE="dist-apk/release-notes.md"
+            python3 -c 'import pathlib, sys; ver, sha_p, tpl_p, out_p = sys.argv[1:5]; sha = pathlib.Path(sha_p).read_text("utf-8").strip(); tpl = pathlib.Path(tpl_p); text = tpl.read_text("utf-8").replace("{{APK_VERSION}}", ver).replace("{{SHA256}}", sha) if tpl.is_file() else f"Android TV HUD APK v{ver}\n\n```text\n{sha}\n```\n"; pathlib.Path(out_p).write_text(text, "utf-8")' \
+              "$APK_VERSION" "dist-apk/SHA256SUMS.txt" "android-hud/RELEASE_NOTES.md" "$NOTES_FILE"
+
+            if gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+              echo "Updating existing release $TARGET_TAG..."
+              gh release upload "$TARGET_TAG" \
+                dist-apk/gta6-hud-overlay.apk \
+                dist-apk/SHA256SUMS.txt \
+                --clobber
+              gh release edit "$TARGET_TAG" --notes-file "$NOTES_FILE"
+            else
+              echo "Creating release $TARGET_TAG..."
+              gh release create "$TARGET_TAG" \
+                dist-apk/gta6-hud-overlay.apk \
+                dist-apk/SHA256SUMS.txt \
+                --target "$GITHUB_SHA" \
+                --title "Android TV HUD APK v${APK_VERSION}" \
+                --notes-file "$NOTES_FILE"
+            fi
+          fi

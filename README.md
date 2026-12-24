@@ -34,7 +34,7 @@ PS5 ──(HDMI直连)──▶ Android TV (APK 1.2.0+) ──(局域网 UDP 推
 | 维度 | 方案一：PC 直接抓音 | 方案二：电视 APK 无线取音 + 叠字幕 |
 | :--- | :--- | :--- |
 | **适用场景** | 桌面显示器游玩（含显示器 3.5 mm 耳机口直连电脑）、已有采集卡 / 音频分离器、使用 Chiaki 等串流软件、OBS 直播叠加，或电视不支持 HDMI 取音权限 | 客厅 PS5 / 主机 HDMI 直连安卓电视、不想添置采集卡与布线、希望字幕直接叠在电视主画面上 |
-| **前置硬件与环境** | ① **Windows 10/11 电脑**（运行识别服务）<br>② **音频引入方式**（任选其一）：<br>　- 显示器 3.5 mm 耳机口通过 **公对公 3.5 mm 音频线** 直连电脑主板蓝色 **Line-In 线性输入口**（或 USB 声卡输入，低成本方案）<br>　- 采集卡 / HDMI 音频分离器 / Chiaki 串流（PC 本机游玩则直接抓系统回环，无需额外硬件）<br>③ **显示终端**：副屏、手机、平板、OBS，或电视悬浮窗（此时 APK 仅做显示） | ① **Windows 10/11 电脑**（与电视处于同一局域网）<br>② **受支持的 Android TV / 智能显示器**（须同时支持系统悬浮窗 + 第三方应用读取 HDMI 音频）<br>③ 安装 `android-hud/gta6-hud-overlay.apk`（v1.2.0+） |
+| **前置硬件与环境** | ① **Windows 10/11 电脑**（运行识别服务）<br>② **音频引入方式**（任选其一）：<br>　- 显示器 3.5 mm 耳机口通过 **公对公 3.5 mm 音频线** 直连电脑主板蓝色 **Line-In 线性输入口**（或 USB 声卡输入，低成本方案）<br>　- 采集卡 / HDMI 音频分离器 / Chiaki 串流（PC 本机游玩则直接抓系统回环，无需额外硬件）<br>③ **显示终端**：副屏、手机、平板、OBS，或电视悬浮窗（此时 APK 仅做显示） | ① **Windows 10/11 电脑**（与电视处于同一局域网）<br>② **受支持的 Android TV / 智能显示器**（须同时支持系统悬浮窗 + 第三方应用读取 HDMI 音频）<br>③ 在电视安装最新客户端（[直接下载 `gta6-hud-overlay.apk`](https://github.com/hu19940121/gta6Localization/releases/latest/download/gta6-hud-overlay.apk) 或前往 [Releases](https://github.com/hu19940121/gta6Localization/releases)） |
 | **核心优势** | 稳定、不挑电视型号；采集卡 / 系统回环可保留原生 5.1 / 7.1 多声道，识别与立体声过滤效果最好 | 零采集卡、零额外布线，PS5 直连电视即可在主画面直接叠字幕，体验最接近原生 |
 | **主要限制** | PS5 直连电视或显示器时，需通过 3.5 mm 音频线、采集卡或串流把声音引给电脑 | 强依赖电视系统权限（已在 TCL 55T7K Android 11 实测通过）；仅 2.0 立体声，且电视不能静音 |
 
@@ -215,7 +215,9 @@ uv run python run.py
 
 配套应用 `gta6-hud-overlay.apk`（包名 `com.gta6loc.hud`，当前版本 **1.2.0**）可将透明 Web HUD 直接叠在 PS5 / 主机的 HDMI 画面之上，并支持直接通过局域网向电脑推送电视 HDMI 音频。
 
-- **获取 APK**：可直接从本仓库 GitHub 页面的 **[Releases](https://github.com/hu19940121/gta6Localization/releases)**（或 **Actions → Build Android TV HUD APK** 构建产物）下载预编译好的 `gta6-hud-overlay.apk`，无需在本机安装 Android SDK；如需本地自编译，见下文[离线评测与开发维护](#3-上游源码同步与-android-apk-编译)。
+- **下载预编译 APK（推荐）**：
+  - 📥 **[点此直接下载最新版 `gta6-hud-overlay.apk`](https://github.com/hu19940121/gta6Localization/releases/latest/download/gta6-hud-overlay.apk)**（自动指向最新 Release）
+  - 📋 查看历史版本与 `SHA256SUMS.txt` 校验值：前往本仓库 **[Releases 页面](https://github.com/hu19940121/gta6Localization/releases)**（无需在本机安装 Android SDK；如需本地自编译，见下文[离线评测与开发维护](#3-上游源码同步与-android-apk-编译)）。
 
 > **兼容性说明**：无线 HDMI 取音已在 **TCL 55T7K（国行 Android 11）+ PS5 Pro 直连 HDMI 1** 实测通过。其他品牌电视需同时支持 **系统悬浮窗** 与 **第三方应用读取 HDMI 输入音频**（仅能安装 APK 不代表系统开放了这两项权限）。
 
@@ -223,7 +225,7 @@ uv run python run.py
 
 1. **同一局域网启动电脑端**：运行 `run.py`，记下终端显示的电脑局域网 IP 和实际端口（默认 TCP `18765` 负责网页与字幕推送，UDP 同端口接收音频）。
 2. **电脑端配置设备**：打开电脑网页 HUD，进入 **设置 → 显示器悬浮窗** 填写**电视局域网 IPv4**，再到 **音频输入源 → 采集设备** 选择 **`[局域网] 电视 HDMI`**（设置自动保存，原有 Windows 设备可随时切回）。
-3. **安装 APK 并授悬浮窗权限**：在电视安装 `android-hud/gta6-hud-overlay.apk` 并允许悬浮窗权限。若电视系统隐藏了悬浮窗权限页，可在已授权 ADB 的电脑上执行一次：
+3. **安装 APK 并授悬浮窗权限**：下载最新版 [`gta6-hud-overlay.apk`](https://github.com/hu19940121/gta6Localization/releases/latest/download/gta6-hud-overlay.apk) 安装到电视并允许悬浮窗权限。若电视系统隐藏了悬浮窗权限页，可在已授权 ADB 的电脑上执行一次：
    ```powershell
    adb -s <电视IP>:5555 shell appops set com.gta6loc.hud SYSTEM_ALERT_WINDOW allow
    ```
@@ -336,7 +338,7 @@ node tests/hud.test.js
 
 ### 3. 上游源码同步与 Android APK 编译
 
-- **GitHub Actions 云端自动打包（推荐）**：仓库已内置 [`.github/workflows/build-android-hud.yml`](.github/workflows/build-android-hud.yml)。修改 `android-hud/` 并推送、或在 GitHub **Actions** 页面手动点 `Run workflow` 即可自动生成 `gta6-hud-overlay.apk` 与 `SHA256SUMS.txt`；在 GitHub 发布新 **Release** 时会自动打包并将 APK 附到该版本下载页。
+- **GitHub Actions 云端自动打包（推荐）**：仓库已内置 [`.github/workflows/build-android-hud.yml`](.github/workflows/build-android-hud.yml)。修改 `android-hud/` 并推送到 `main`、或在 GitHub **Actions** 页面手动点 `Run workflow` 时，会自动打包 `gta6-hud-overlay.apk` 与 `SHA256SUMS.txt` 并**自动发布/更新对应版本的 GitHub Release（`apk-v<版本号>`）**；手动发布新 Release 时也会自动附带最新 APK。
   > 如需后续版本在电视上直接**覆盖安装且保留悬浮窗权限**，建议在仓库 `Settings → Secrets and variables → Actions` 配置固定签名 Secret：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASS`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASS`（未配置时自动使用临时调试签名）。
 
 ```powershell
