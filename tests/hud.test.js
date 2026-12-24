@@ -563,3 +563,16 @@ test("vertical story lyric font and line spacing scale independently from radio 
   assert.equal(style.lineHeight, "61.5px");
   assert.equal(get("hud").style["--music-scale"], "0.75");
 });
+
+test("TV NPC captions use shadow outlines and keep their independent scale", () => {
+  const css = read("hud.css");
+  const rules = [...css.matchAll(/([^{}]*#caption-zone[^{}]*)\{([^{}]*)\}/g)];
+  const primary = rules.filter(([_, selector]) => selector.includes('[data-kind="npc"] .caption-primary'));
+  assert.equal(primary.length, 1);
+  assert.match(primary[0][2], /-webkit-text-stroke:\s*0;/);
+  assert.match(primary[0][2], /text-shadow:\s*var\(/);
+  assert.doesNotMatch(css, /#caption-zone\[data-kind="npc"\] .caption-secondary\s*\{[^}]*text-shadow:\s*none/);
+  const scales = rules.filter(([_, selector, body]) => body.includes("--caption-scale:"));
+  assert.equal(scales.length, 2);
+  assert.match(scales[1][2], /--caption-scale:\s*var\(--npc-scale\)/);
+});

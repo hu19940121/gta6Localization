@@ -237,18 +237,6 @@ body[data-theme="transparent"] .caption-primary {
     calc(var(--outline-px) * -0.8 * var(--u)) calc(var(--outline-px) * 0.8 * var(--u)) 0 #0a0a0e,
     0 calc(2.5 * var(--u)) calc(6 * var(--u)) rgba(0, 0, 0, 0.95);
 }
-body[data-theme="transparent"] #caption-zone { --caption-scale: var(--radio-scale); }
-#caption-zone[data-kind="npc"] .caption-primary {
-  text-shadow:
-    calc(var(--outline-px) * var(--u)) 0 0 #08080b,
-    calc(var(--outline-px) * -1 * var(--u)) 0 0 #08080b,
-    0 calc(var(--outline-px) * var(--u)) 0 #08080b,
-    0 calc(var(--outline-px) * -1 * var(--u)) 0 #08080b,
-    calc(var(--outline-px) * 0.75 * var(--u)) calc(var(--outline-px) * 0.75 * var(--u)) 0 #08080b,
-    calc(var(--outline-px) * -0.75 * var(--u)) calc(var(--outline-px) * -0.75 * var(--u)) 0 #08080b,
-    calc(var(--outline-px) * 0.75 * var(--u)) calc(var(--outline-px) * -0.75 * var(--u)) 0 #08080b,
-    calc(var(--outline-px) * -0.75 * var(--u)) calc(var(--outline-px) * 0.75 * var(--u)) 0 #08080b;
-}
 body[data-theme="transparent"] .caption-secondary {
   font-size: calc(24 * var(--u) * var(--caption-scale));
   font-weight: 400;
@@ -1095,11 +1083,16 @@ body[data-theme="transparent"] .tv-net-badge.visible {
   overflow-wrap: anywhere;
   max-width: 1120px;
 }
-/* NPC crisp outline without soft shadow (GameSubCaption.qml) */
-#caption-zone { --caption-scale: var(--radio-scale); }
+/* TV WebView can paint strokes over the fill. Keep the outline behind the glyphs. */
 #caption-zone[data-kind="npc"] .caption-primary {
-  text-shadow: none;
-  -webkit-text-stroke: 0.09em #0a0a0e;
+  --edge: min(0.05em, calc(var(--outline-px) * var(--u, 1px)));
+  --neg: calc(-1 * var(--edge));
+  -webkit-text-stroke: 0;
+  text-shadow:
+    var(--edge) 0 #08080b, var(--neg) 0 #08080b,
+    0 var(--edge) #08080b, 0 var(--neg) #08080b,
+    var(--edge) var(--edge) #08080b, var(--neg) var(--neg) #08080b,
+    var(--edge) var(--neg) #08080b, var(--neg) var(--edge) #08080b;
 }
 .caption-prefix {
   font-weight: 500;
@@ -1122,11 +1115,7 @@ body[data-theme="transparent"] .tv-net-badge.visible {
   overflow-wrap: anywhere;
   max-width: 1080px;
 }
-#caption-zone { --caption-scale: var(--radio-scale); }
-#caption-zone[data-kind="npc"] .caption-secondary {
-  text-shadow: none;
-  color: #e5e5e5;
-}
+
 
 /* ================= DRAWERS (SETTINGS & HISTORY) ================= */
 .drawer-backdrop {
