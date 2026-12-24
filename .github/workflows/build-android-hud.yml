@@ -1,0 +1,159 @@
+name: Build Android TV HUD APK
+
+on:
+  push:
+    paths:
+      - "android-hud/**"
+      - ".github/workflows/build-android-hud.yml"
+  release:
+    types:
+      - published
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Ensure Android SDK 34 & Build-Tools 34.0.0
+        shell: bash
+        run: |
+          set -euo pipefail
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "ANDROID_SDK=$SDK_ROOT" >> "$GITHUB_ENV"
+          BUILD_TOOLS="$SDK_ROOT/build-tools/34.0.0"
+          PLATFORM_JAR="$SDK_ROOT/platforms/android-34/android.jar"
+          if [[ ! -d "$BUILD_TOOLS" || ! -f "$PLATFORM_JAR" ]]; then
+            echo "Installing Android SDK 34 components..."
+            yes | "$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+              "build-tools;34.0.0" "platforms;android-34" >/dev/null
+          fi
+
+      - name: Build and sign gta6-hud-overlay.apk
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASS }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASS }}
+        run: |
+          set -euo pipefail
+          REPO_ROOT="$PWD"
+          ROOT="$REPO_ROOT/android-hud"
+          BUILD="$ROOT/build"
+          GEN="$BUILD/gen"
+          OBJ="$BUILD/obj"
+          RES_FLAT="$BUILD/res-flat"
+          DEX="$BUILD/dex"
+          DIST="$REPO_ROOT/dist-apk"
+
+          BUILD_TOOLS="$ANDROID_SDK/build-tools/34.0.0"
+          ANDROID_JAR="$ANDROID_SDK/platforms/android-34/android.jar"
+
+          rm -rf "$BUILD" "$DIST"
+          mkdir -p "$GEN" "$OBJ" "$RES_FLAT" "$DEX" "$DIST"
+
+          echo "[1/6] Compiling resources with aapt2..."
+          "$BUILD_TOOLS/aapt2" compile --dir "$ROOT/res" -o "$RES_FLAT/res.zip"
+
+          echo "[2/6] Linking resources and generating R.java..."
+          UNALIGNED="$BUILD/app-unaligned.apk"
+          "$BUILD_TOOLS/aapt2" link \
+            -o "$UNALIGNED" \
+            -I "$ANDROID_JAR" \
+            --manifest "$ROOT/AndroidManifest.xml" \
+            --java "$GEN" \
+            --min-sdk-version 28 \
+            --target-sdk-version 34 \
+            "$RES_FLAT/res.zip"
+
+          echo "[3/6] Compiling Java sources..."
+          mapfile -t JAVA_FILES < <(find "$ROOT/src" "$GEN" -name "*.java" | sort)
+          javac -encoding UTF-8 -source 11 -target 11 \
+            -classpath "$ANDROID_JAR" \
+            -d "$OBJ" \
+            "${JAVA_FILES[@]}"
+
+          echo "[4/6] Converting bytecode to classes.dex with d8..."
+          mapfile -t CLASS_FILES < <(find "$OBJ" -name "*.class" | sort)
+          "$BUILD_TOOLS/d8" --min-api 28 --lib "$ANDROID_JAR" --output "$DEX" "${CLASS_FILES[@]}"
+
+          echo "[5/6] Packaging classes.dex and aligning APK..."
+          (cd "$DEX" && jar uf "$UNALIGNED" classes.dex)
+          ALIGNED="$BUILD/app-aligned.apk"
+          "$BUILD_TOOLS/zipalign" -f 4 "$UNALIGNED" "$ALIGNED"
+
+          echo "[6/6] Signing APK (v2/v3)..."
+          KEYSTORE="$BUILD/signing.keystore"
+          if [[ -n "${ANDROID_KEYSTORE_BASE64:-}" ]]; then
+            echo "Using repository signing keystore from GitHub Secrets."
+            printf '%s' "$ANDROID_KEYSTORE_BASE64" | tr -d '\r\n ' | base64 --decode > "$KEYSTORE"
+            KS_PASS="${ANDROID_KEYSTORE_PASS}"
+            KEY_ALIAS="${ANDROID_KEY_ALIAS}"
+            KEY_PASS="${ANDROID_KEY_PASS:-$ANDROID_KEYSTORE_PASS}"
+          else
+            echo "::notice::未配置 ANDROID_KEYSTORE_BASE64 Secret，使用临时调试签名构建（如需后续覆盖升级，请配置固定签名 Secret）"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE" \
+              -storepass android \
+              -alias hudkey \
+              -keypass android \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=GTA6Hud,O=Local,C=CN" >/dev/null 2>&1
+            KS_PASS="android"
+            KEY_ALIAS="hudkey"
+            KEY_PASS="android"
+          fi
+
+          FINAL_APK="$DIST/gta6-hud-overlay.apk"
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks "$KEYSTORE" \
+            --ks-pass "pass:$KS_PASS" \
+            --ks-key-alias "$KEY_ALIAS" \
+            --key-pass "pass:$KEY_PASS" \
+            --out "$FINAL_APK" \
+            "$ALIGNED"
+
+          "$BUILD_TOOLS/apksigner" verify --print-certs "$FINAL_APK"
+
+          (cd "$DIST" && sha256sum gta6-hud-overlay.apk > SHA256SUMS.txt)
+          cat "$DIST/SHA256SUMS.txt"
+
+          VERSION_NAME="$(sed -n 's/.*android:versionName="\([^"]*\)".*/\1/p' "$ROOT/AndroidManifest.xml" | head -n 1)"
+          echo "APK_VERSION=${VERSION_NAME:-unknown}" >> "$GITHUB_ENV"
+          ls -lh "$FINAL_APK"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: gta6-hud-overlay-apk-${{ env.APK_VERSION }}
+          path: |
+            dist-apk/gta6-hud-overlay.apk
+            dist-apk/SHA256SUMS.txt
+          retention-days: 30
+
+      - name: Attach APK to GitHub Release
+        if: github.event_name == 'release'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: |
+          set -euo pipefail
+          gh release upload "$RELEASE_TAG" \
+            dist-apk/gta6-hud-overlay.apk \
+            dist-apk/SHA256SUMS.txt \
+            --clobber

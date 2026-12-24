@@ -128,11 +128,18 @@ PS5 ──(HDMI直连)──▶ Android TV (APK 1.2.0+) ──(局域网 UDP 推
 
 ## 快速开始
 
-### 1. 运行环境要求
+### 1. 运行环境与克隆项目
 
 - **操作系统**：Windows 10 / 11（64 位，核心音频回环依赖 `pyaudiowpatch` 与 Windows 原生加速 DLL）
 - **Python 环境**：Python `3.11` 或 `3.12`，推荐使用 [`uv`](https://docs.astral.sh/uv/) 管理依赖
 - **磁盘空间**：离线识别库与索引展开后约需预留 **15–20 GB** 空间
+
+先将本仓库克隆到本地（或直接在 GitHub 页面点击 **Code → Download ZIP** 下载并解压）：
+
+```powershell
+git clone https://github.com/hu19940121/gta6Localization.git
+cd gta6Localization
+```
 
 ### 2. 准备离线识别库与字幕语言包
 
@@ -206,7 +213,9 @@ uv run python run.py
 
 ## 主机与电视悬浮窗指南
 
-配套应用 `android-hud/gta6-hud-overlay.apk`（包名 `com.gta6loc.hud`，当前版本 **1.2.0**）可将透明 Web HUD 直接叠在 PS5 / 主机的 HDMI 画面之上，并支持直接通过局域网向电脑推送电视 HDMI 音频。
+配套应用 `gta6-hud-overlay.apk`（包名 `com.gta6loc.hud`，当前版本 **1.2.0**）可将透明 Web HUD 直接叠在 PS5 / 主机的 HDMI 画面之上，并支持直接通过局域网向电脑推送电视 HDMI 音频。
+
+- **获取 APK**：可直接从本仓库 GitHub 页面的 **[Releases](https://github.com/hu19940121/gta6Localization/releases)**（或 **Actions → Build Android TV HUD APK** 构建产物）下载预编译好的 `gta6-hud-overlay.apk`，无需在本机安装 Android SDK；如需本地自编译，见下文[离线评测与开发维护](#3-上游源码同步与-android-apk-编译)。
 
 > **兼容性说明**：无线 HDMI 取音已在 **TCL 55T7K（国行 Android 11）+ PS5 Pro 直连 HDMI 1** 实测通过。其他品牌电视需同时支持 **系统悬浮窗** 与 **第三方应用读取 HDMI 输入音频**（仅能安装 APK 不代表系统开放了这两项权限）。
 
@@ -327,12 +336,15 @@ node tests/hud.test.js
 
 ### 3. 上游源码同步与 Android APK 编译
 
+- **GitHub Actions 云端自动打包（推荐）**：仓库已内置 [`.github/workflows/build-android-hud.yml`](.github/workflows/build-android-hud.yml)。修改 `android-hud/` 并推送、或在 GitHub **Actions** 页面手动点 `Run workflow` 即可自动生成 `gta6-hud-overlay.apk` 与 `SHA256SUMS.txt`；在 GitHub 发布新 **Release** 时会自动打包并将 APK 附到该版本下载页。
+  > 如需后续版本在电视上直接**覆盖安装且保留悬浮窗权限**，建议在仓库 `Settings → Secrets and variables → Actions` 配置固定签名 Secret：`ANDROID_KEYSTORE_BASE64`、`ANDROID_KEYSTORE_PASS`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASS`（未配置时自动使用临时调试签名）。
+
 ```powershell
 # 从同级目录的 ../Veyra-LocalizationPlus 同步最新 gamesub Python 模块（保留本地数据库与 DLL）
 pwsh -File scripts/sync-gamesub.ps1
 # 如上游仓库在其他路径：pwsh -File scripts/sync-gamesub.ps1 -RepoDir <路径>
 
-# 编译并签名 Android TV 悬浮窗 APK（需在 tools/ 就绪便携 JDK 17 与 Android SDK 34）
+# 本地编译并签名 Android TV 悬浮窗 APK（需在 tools/ 就绪便携 JDK 17 与 Android SDK 34）
 pwsh -File android-hud/build.ps1
 ```
 
@@ -340,6 +352,7 @@ pwsh -File android-hud/build.ps1
 
 ```text
 gta6Localization/
+├─ .github/workflows/            # GitHub Actions 自动构建 Android TV APK 工作流
 ├─ src/
 │  ├─ gta6_loc/                  # 本项目 Web HUD 后端、采集与前端源码
 │  │  ├─ config.py               # 配置模型与 user_settings.json 持久化
