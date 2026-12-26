@@ -60,13 +60,15 @@ PS5 ──(HDMI直连)──▶ Android TV (APK 1.2.0+) ──(局域网 UDP 推
 | **本项目 Web HUD** | `v0.4.0` | — | 本仓库独立维护 |
 | **Android TV 客户端** | `v1.2.0` (`com.gta6loc.hud`) | — | 本仓库独立维护 |
 | **核心识别引擎 (`src/gamesub/`)** | 完整同步 | [Veyra-LocalizationPlus `v2.2.6.1`](https://github.com/liusihang/Veyra-LocalizationPlus/releases/tag/v2.2.6.1)（固定提交 `816897cd`） | **已完整对齐** |
-| **字幕语言包结构 (`GameSub/languages/`)** | 独立多语种包 | [GTAVI-LocalizationPlus-Translations `v1.3.0`](https://github.com/liusihang/GTAVI-LocalizationPlus-Translations/releases/tag/v1.3.0) | **已完整对齐** |
+| **字幕语言包结构 (`GameSub/languages/`)** | 独立多语种包 | [GTAVI-LocalizationPlus-Translations `v1.4.0`](https://github.com/liusihang/GTAVI-LocalizationPlus-Translations/releases/tag/v1.4.0) | **已完整对齐** |
 
 ### 对齐细节与本项目差异说明
 
 更细粒度的升级验收清单可查阅 [docs/upstream-2.2.6.1.md](docs/upstream-2.2.6.1.md)。
 
-#### 1. 已与上游 `v2.2.6.1` + `v1.3.0` 完整对齐的能力
+> 识别库继续使用 v2.2.6.1 完整包。Web HUD 已移植 [v2.2.6.2 补丁](https://github.com/liusihang/Veyra-LocalizationPlus/releases/tag/v2.2.6.2) 的剧情歌词右对齐、对白避让和音频确认超时保护，无需安装桌面版补丁。
+
+#### 1. 已与上游 `v2.2.6.1` + `v1.4.0` 完整对齐的能力
 - **识别引擎与性能**：同步双路警频（`fast` + `rescue` 独立子进程）与残差分批交付、时变增益残差减法、序贯 V2 交替双说话人验证与 750 ms 宽限、共享 `media_hint` 频谱抑制补搜 NPC、`overlap` STFT 缓存、`confirm_media` 250 ms 提前复核。
 - **原生加速与安全降级**：完整支持新版 `gamesub_compat.dll`（`gs_packed_probe` / `gs_time_median21` / `gs_npc_open_index`）与 `gs_stream_native.dll`；若环境缺少新导出或无 DLL，**自动降级**至 SciPy / Python 路径运行不崩溃，并在诊断面板明确展示状态。
 - **警情状态与分项过期**：音频播放时钟连续 120 秒无有效警情更新自动清空整轮追捕；位置（120 秒）、载具（180 秒）、外貌与衣物（300 秒）独立过期，迟到旧播报不复活已过期线索；支持 `unitId` 稳定合并与双语字段。
@@ -79,7 +81,7 @@ PS5 ──(HDMI直连)──▶ Android TV (APK 1.2.0+) ──(局域网 UDP 推
 - **实时诊断与离线回放评测**：内置 Web 实时诊断面板、音频试听校准工具，以及面向真实多声道 WAV 录音的量化延迟/误报评测套件（`gta6_loc.replay`）。
 
 #### 3. 刻意保持的边界与不兼容项
-- **不做旧库兼容**：已移除早期单库（如 `Radio_library_CHS.sqlite`）及旧平铺清单自动生成回退，请统一使用 `v2.2.6.1` 识别库 + `v1.3.0` 独立语言包。
+- **不做旧库兼容**：已移除早期单库（如 `Radio_library_CHS.sqlite`）及旧平铺清单自动生成回退，请统一使用 `v2.2.6.1` 识别库 + `v1.4.0` 独立语言包。
 - **不内置在线下载 / 自动更新器**：程序保持完全离线、只读检测资源状态；缺库、未解包或缺少语言包时，将在控制台和诊断面板给出清晰的中文手动安装指引。
 
 ---
@@ -147,7 +149,7 @@ cd gta6Localization
 
 1. **下载识别库与运行时**：前往 [Veyra-LocalizationPlus `v2.2.6.1` Release](https://github.com/liusihang/Veyra-LocalizationPlus/releases/tag/v2.2.6.1) 下载完整分卷包（推荐 NVIDIA Full 版，体积更小且 `GameSub/` 与 AMD 版一致），解压后将其中的 `GameSub/` 文件夹完整移至本项目根目录。
    > 若是从旧版本升级，请先停止服务并将旧 `GameSub/` 改名备份后再放入新版，**切勿新旧混盖**。
-2. **下载字幕语言包**：前往 [GTAVI-LocalizationPlus-Translations `v1.3.0` Release](https://github.com/liusihang/GTAVI-LocalizationPlus-Translations/releases/tag/v1.3.0) 按需下载语言包（如 `pack.zh-Hans.zip`、`pack.zh-Hant.zip`、`pack.ko.zip`、`pack.ru.zip`），保留包内语种目录解压至 `GameSub/languages/`。
+2. **下载字幕语言包**：前往 [GTAVI-LocalizationPlus-Translations `v1.4.0` Release](https://github.com/liusihang/GTAVI-LocalizationPlus-Translations/releases/tag/v1.4.0) 按需下载语言包（如 `pack.zh-Hans.zip`、`pack.zh-Hant.zip`、`pack.ko.zip`、`pack.ru.zip`），保留包内语种目录解压至 `GameSub/languages/`。
 
 放置完成后的项目根目录结构应如下（重点确认 **`GameSub/` 与 `run.py` 处于同一级目录**）：
 
@@ -172,7 +174,7 @@ gta6Localization/                   # 项目根目录
    │  ├─ music/                     # 歌曲指纹库与 mission-lyrics.json
    │  ├─ npc/                       # NPC 指纹库与 conversations.json
    │  └─ police/                    # 统一警频库、模板与元数据
-   ├─ languages/                    # ◀ 手动解压的 v1.3.0 独立字幕语言包
+   ├─ languages/                    # ◀ 手动解压的 v1.4.0 独立字幕语言包
    │  ├─ zh-Hans/                   # radio.sqlite / music.sqlite / npc.sqlite / police_unified.sqlite
    │  └─ zh-Hant/                   # （按需安装）
    └─ ui/fonts/                     # 思源黑体、Roboto Condensed 及 5 款剧情歌词字体

@@ -1,7 +1,7 @@
 """VASR v2 subprocess bridge to the bundled GameSub recognition worker.
 
 Targets Veyra-LocalizationPlus v2.2.6.1 (816897cd) recognition layout and
-independent v1.3.0 subtitle language packs (GameSub/languages/<locale>/).
+independent v1.4.0 subtitle language packs (GameSub/languages/<locale>/).
 """
 
 from __future__ import annotations
@@ -24,6 +24,30 @@ from typing import Any, Callable
 
 from .audio import PcmFormat, qpc_clock_us
 from .config import GAMESUB_DIR, SRC_DIR, is_valid_locale
+
+
+CREDIT_TIMEOUT = "识别进程超过 3 秒未确认音频"
+
+
+class CreditWatchdog:
+    """Count observable wait only. Diagnostics must not advance this clock."""
+
+    def __init__(self):
+        self.last_tick = None
+        self.resume_after = 0.0
+        self.wait = 0.0
+
+    def tick(self, now: float, pending: bool, progress: float) -> None:
+        previous, self.last_tick = self.last_tick, now
+        if not pending or previous is None:
+            self.wait = 0.0
+            return
+        if progress >= previous:
+            self.wait = 0.0
+        if now - previous >= 0.25:
+            self.resume_after = now + 0.25
+        else:
+            self.wait += max(0.0, now - max(previous, progress))
 
 
 class FrameType(IntEnum):
@@ -125,7 +149,7 @@ def list_installed_languages(gamesub_dir: Path = GAMESUB_DIR) -> list[dict[str, 
 
 
 def inspect_setup_warnings(gamesub_dir: Path = GAMESUB_DIR, language: str = "zh-Hans") -> list[str]:
-    """Return actionable manual-install hints for v2.2.6.1 resources + v1.3.0 language packs."""
+    """Return actionable manual-install hints for v2.2.6.1 resources + v1.4.0 language packs."""
     warnings: list[str] = []
     request_file = gamesub_dir / "prepare-needed.txt"
     ready_file = gamesub_dir / "prepare-ready.txt"
@@ -145,7 +169,7 @@ def inspect_setup_warnings(gamesub_dir: Path = GAMESUB_DIR, language: str = "zh-
     if not manifest.is_file():
         warnings.append(
             "缺少 GameSub/resources.json：请手动下载 Veyra-LocalizationPlus v2.2.6.1 完整包并展开至 GameSub/，"
-            "同时将 v1.3.0 字幕语言包解压至 GameSub/languages/（详见 docs/upstream-2.2.6.1.md）"
+            "同时将 v1.4.0 字幕语言包解压至 GameSub/languages/（详见 docs/upstream-2.2.6.1.md）"
         )
         return warnings
 
@@ -168,7 +192,7 @@ def inspect_setup_warnings(gamesub_dir: Path = GAMESUB_DIR, language: str = "zh-
             if not lang_dir.is_dir():
                 warnings.append(
                     f"未检测到语言包目录 GameSub/languages/{language}/："
-                    f"请从 GTAVI-LocalizationPlus-Translations v1.3.0 下载 pack.{language}.zip 并解压至 GameSub/languages/"
+                    f"请从 GTAVI-LocalizationPlus-Translations v1.4.0 下载 pack.{language}.zip 并解压至 GameSub/languages/"
                 )
         music_row = next((r for r in rows if isinstance(r, dict) and r.get("id") == "music" and r.get("enabled", True)), None)
         if uses_recognition_layout and music_row is not None:
@@ -221,6 +245,8 @@ class GameSubWorkerBridge:
         self.epoch = 1
         self.in_flight_bytes = 0
         self.last_credit_ts = 0.0
+        self.watchdog = CreditWatchdog()
+        self.healthy_since = None
         self.current_format: PcmFormat | None = None
         self.config_sent_for_epoch = False
         self.gap_pending = False
@@ -287,7 +313,7 @@ class GameSubWorkerBridge:
         if not manifest.is_file():
             raise FileNotFoundError(
                 "缺少 GameSub/resources.json：请手动下载 Veyra-LocalizationPlus v2.2.6.1 资源包展开至 GameSub/，"
-                "并将 GTAVI-LocalizationPlus-Translations v1.3.0 语言包解压至 GameSub/languages/"
+                "并将 GTAVI-LocalizationPlus-Translations v1.4.0 语言包解压至 GameSub/languages/"
                 "（详见 docs/upstream-2.2.6.1.md）。"
             )
 
@@ -323,6 +349,8 @@ class GameSubWorkerBridge:
             self._write_error = ""
             self._writing_since = 0.0
             self.last_credit_ts = 0.0
+            self.watchdog = CreditWatchdog()
+            self.healthy_since = None
             self.metrics = {}
             self.last_caption_age_ms = None
             self.native_info = probe_native_compat(self.gamesub_dir)
@@ -497,6 +525,10 @@ class GameSubWorkerBridge:
             self._write_error = "识别管道队列已满"
             return False
 
+    def tick_watchdog(self, now: float) -> None:
+        with self._lock:
+            self.watchdog.tick(now, bool(self.in_flight_bytes), self.last_credit_ts)
+
     def failure_reason(self) -> str:
         proc = self._proc
         if self._stopping or proc is None:
@@ -506,10 +538,12 @@ class GameSubWorkerBridge:
             return "识别进程已退出"
         if self._write_error:
             return self._write_error
+        if now < self.watchdog.resume_after:
+            return ""
         if self._writing_since and now - self._writing_since > 3:
             return "音频管道写入超时"
-        if self.in_flight_bytes and now - self.last_credit_ts > 3:
-            return "识别进程超过 3 秒未确认音频"
+        if self.in_flight_bytes and self.watchdog.wait >= 3 and now - self.last_credit_ts >= 3:
+            return CREDIT_TIMEOUT
         if not self.ready and now - self._started_at > 45:
             return "识别进程启动超时"
         return ""
@@ -727,8 +761,12 @@ class GameSubWorkerBridge:
         if kind == "credit":
             consumed = int(ev.get("bytes", 0))
             with self._lock:
-                self.in_flight_bytes = max(0, self.in_flight_bytes - consumed)
-                self.last_credit_ts = time.monotonic()
+                if consumed > 0 and self.in_flight_bytes:
+                    self.in_flight_bytes = max(0, self.in_flight_bytes - consumed)
+                    self.last_credit_ts = time.monotonic()
+                    self.watchdog.wait = 0.0
+                    if self.healthy_since is None:
+                        self.healthy_since = self.last_credit_ts
             return
 
         if kind == "ready":

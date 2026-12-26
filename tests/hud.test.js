@@ -576,3 +576,19 @@ test("TV NPC captions use shadow outlines and keep their independent scale", () 
   assert.equal(scales.length, 2);
   assert.match(scales[1][2], /--caption-scale:\s*var\(--npc-scale\)/);
 });
+
+test("mission lyrics stay right aligned above native dialogue and move above police", () => {
+  const { ctx, get, advance } = hud("?demo=1&scene=mission");
+  for (let i = 1; i <= 17; ++i) {
+    const style = get("mission-lyric-box").style;
+    assert.equal(style.textAlign, "right");
+    assert.equal(parseFloat(style.left) + parseFloat(style.width), i === 3 ? 1771 : 1790);
+    advance(3000);
+  }
+  const place = vm.runInContext("placeMissionLyric", ctx);
+  const normal = place(460, 100, 20, false, []);
+  assert.ok(normal.y + normal.height <= 1080 * .748);
+  const shifted = place(460, 100, 20, false, [{ x: 1500, y: 560, width: 350, height: 420 }]);
+  assert.equal(shifted.y + shifted.height, 552);
+  assert.equal(place(460, 100, 20, false, [{ x: 1500, y: 60, width: 350, height: 900 }]), null);
+});

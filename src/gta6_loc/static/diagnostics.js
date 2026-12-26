@@ -78,7 +78,7 @@
 
     if ($("diag-install-hint")) {
       const nativeHint = d.native && d.native.fallback_active && d.native.error ? d.native.error + " " : "";
-      $("diag-install-hint").textContent = nativeHint + "资源与语言包需手动放入 GameSub/（v2.2.6.1 识别库 + v1.3.0 语言包），详见 docs/upstream-2.2.6.1.md。";
+      $("diag-install-hint").textContent = nativeHint + "资源与语言包需手动放入 GameSub/（v2.2.6.1 识别库 + v1.4.0 语言包），详见 docs/upstream-2.2.6.1.md。";
     }
   }
 

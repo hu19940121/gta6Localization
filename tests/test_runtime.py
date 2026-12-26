@@ -52,7 +52,15 @@ class CaptureTests(unittest.TestCase):
             bridge.send_pcm(bytes(7680), 960, 0, fmt)
         self.assertEqual(bridge.in_flight_bytes, 61440)
         self.assertEqual(bridge.dropped_frames, 960)
-        bridge.last_credit_ts = time.monotonic() - 4
+        start = time.monotonic() - 8
+        bridge.last_credit_ts = start
+        bridge.tick_watchdog(start)
+        bridge.tick_watchdog(start + 4)
+        self.assertFalse(bridge.failure_reason())
+        self.assertEqual(bridge.watchdog.wait, 0)
+        for i in range(1, 31):
+            bridge.tick_watchdog(start + 4 + i / 10)
+        self.assertAlmostEqual(bridge.watchdog.wait, 3)
         self.assertIn("3 秒", bridge.failure_reason())
         bridge._handle_worker_event({"event": "credit", "bytes": 61440})
         self.assertFalse(bridge.failure_reason())
@@ -134,6 +142,24 @@ class RuntimeTests(unittest.IsolatedAsyncioTestCase):
         self.assertIs(self.rt.capture, old)
         self.assertIsNone(self.rt.settings.device_index)
         old.stop.assert_not_called()
+
+    async def test_credit_backoff_and_healthy_reset(self):
+        rt = self.rt
+        rt.worker.failure_reason.return_value = worker.CREDIT_TIMEOUT
+        now = time.monotonic()
+        for delay in (5, 15, 30):
+            self.assertFalse(rt.recovery_due(now))
+            self.assertFalse(rt.recovery_due(now + delay - .1))
+            now += delay
+            with patch.object(server, "time", Mock(monotonic=Mock(return_value=now))):
+                await rt.recover()
+        self.assertEqual(rt.restarts, 3)
+        self.assertFalse(rt.recovery_due(now + 180))
+        rt.worker.failure_reason.return_value = ""
+        rt.worker.healthy_since = now
+        rt.worker.last_credit_ts = now + 60
+        self.assertFalse(rt.recovery_due(now + 60))
+        self.assertEqual(rt._credit_retries, 0)
 
     async def test_worker_recovery_limited(self):
         self.rt.worker.failure_reason.return_value = "stuck"

@@ -1,4 +1,4 @@
-# 离线资源安装指南与上游版本对齐说明（v2.2.6.1 + 语言包 v1.3.0）
+# 离线资源安装指南与上游版本对齐说明（v2.2.6.1 + 语言包 v1.4.0）
 
 本文档分为两部分：
 - **[第一部分：离线识别库与语言包安装指南](#一离线识别库与语言包安装指南面向用户)**（普通用户按步骤照做即可）
@@ -9,7 +9,7 @@
 | 项目 | 基准版本 | 协议 / 说明 |
 | :--- | :--- | :--- |
 | **识别引擎与资源库** | [Veyra-LocalizationPlus `v2.2.6.1`](https://github.com/liusihang/Veyra-LocalizationPlus/releases/tag/v2.2.6.1)（提交 `816897cd`） | GPL-3.0-only，提供 GameSub 引擎、原生加速 DLL、指纹库与字体 |
-| **独立字幕语言包** | [GTAVI-LocalizationPlus-Translations `v1.3.0`](https://github.com/liusihang/GTAVI-LocalizationPlus-Translations/releases/tag/v1.3.0) | 提供分语种独立字幕库（`zh-Hans`、`zh-Hant`、`ko`、`ru` 等） |
+| **独立字幕语言包** | [GTAVI-LocalizationPlus-Translations `v1.4.0`](https://github.com/liusihang/GTAVI-LocalizationPlus-Translations/releases/tag/v1.4.0) | 提供分语种独立字幕库（`zh-Hans`、`zh-Hant`、`ko`、`ru` 等） |
 
 > **兼容性边界**：本版本**不做旧库兼容**（已移除旧单库 `Radio_library_CHS.sqlite` 回退与旧平铺清单自动生成），且**不内置在线下载 / 自动更新功能**。请按下方步骤手动放置离线资源；资源缺失或版本不匹配时，控制台与网页「实时诊断」会给出明确的中文排查提示。
 
@@ -26,8 +26,8 @@
 - `Veyra-LocalizationPlus-2.2.6.1-NVIDIA-Full-Windows-x64.zip.003`
 
 #### 2. 独立字幕语言包（至少安装 1 个）
-前往 [GTAVI-LocalizationPlus-Translations `v1.3.0` Release](https://github.com/liusihang/GTAVI-LocalizationPlus-Translations/releases/tag/v1.3.0)，按需下载：
-- **简体中文（推荐）**：`pack.zh-Hans.zip`（覆盖 `radio` / `music` / `npc` / `police_unified` 共 `1,264,310` 条，含 v1.3.0 校订歌词与剧情歌曲）
+前往 [GTAVI-LocalizationPlus-Translations `v1.4.0` Release](https://github.com/liusihang/GTAVI-LocalizationPlus-Translations/releases/tag/v1.4.0)，按需下载：
+- **简体中文（推荐）**：`pack.zh-Hans.zip`（覆盖 `radio` / `music` / `npc` / `police_unified` 共 `1,265,428` 条，含 v1.4.0 校订歌词与剧情歌曲）
 - **繁體中文**：`pack.zh-Hant.zip`（已完整覆盖全部四库，含 NPC 与警频）
 - **其他可选社区包**：`pack.ko.zip`、`pack.ru.zip`
 
@@ -84,7 +84,7 @@ gta6Localization/                       # 项目根目录
     │   └── police/                     # unified.tracks.sqlite, unified.postings.*, unified.track-postings.*,
     │                                   # unified.dct.templates.*, unified.spectral.templates.*,
     │                                   # unified.engine.json, police-metadata.sqlite, [可选 reset-audio.sqlite]
-    ├── languages/                      # ◀ 手动解压的 v1.3.0 独立字幕语言包
+    ├── languages/                      # ◀ 手动解压的 v1.4.0 独立字幕语言包
     │   ├── zh-Hans/                    # radio.sqlite, music.sqlite, npc.sqlite, police_unified.sqlite
     │   └── zh-Hant/                    # （按需安装）
     └── ui/fonts/                       # 思源黑体、Roboto Condensed 及 5 款电影式剧情歌词字体
@@ -100,7 +100,7 @@ gta6Localization/                       # 项目根目录
 | :--- | :--- |
 | `缺少 GameSub/resources.json` | 未将 `v2.2.6.1` 的 `GameSub/` 完整放入项目根目录，或解压时多套了一层目录（例如变成了 `GameSub/GameSub/resources.json`）。 |
 | `检测到未解包的 v2.2.6.1 压缩资源` | 包内含 `prepare-needed.txt` 且尚未解包。重新运行 `run.py` 自动解包，或手动执行 `GameSub\runtime\python.exe -m gamesub.prepare_resources GameSub`。 |
-| `未检测到语言包目录 GameSub/languages/<locale>/` | 尚未安装对应语种的 `v1.3.0` 语言包，或解压后多套了一层目录。核对 `GameSub/languages/zh-Hans/radio.sqlite` 是否存在。 |
+| `未检测到语言包目录 GameSub/languages/<locale>/` | 尚未安装对应语种的 `v1.4.0` 语言包，或解压后多套了一层目录。核对 `GameSub/languages/zh-Hans/radio.sqlite` 是否存在。 |
 | `未找到剧情歌曲识别库 ...mission-lyrics.json` | 缺少剧情歌曲配置文件，普通电台与对话仍可工作，但剧情电影式歌词暂不可用；请确认下载的是完整的 `v2.2.6.1` 资源包。 |
 | `旧版 gamesub_compat.dll` 或 `未检测到 gamesub_compat.dll` | 程序已**自动降级**为 Python / SciPy 路径保证可用，但 CPU 占用会偏高。将新版 `v2.2.6.1` 的 `GameSub/app/gamesub/` 完整替换后重启即可启用完整原生加速。 |
 
@@ -108,7 +108,7 @@ gta6Localization/                       # 项目根目录
 
 ## 二、上游版本对齐细节与回归验证（面向开发者）
 
-本节记录本项目相对 `Veyra-LocalizationPlus@816897cd` 与 `GTAVI-LocalizationPlus-Translations@v1.3.0` 的已落地对齐项及验证方式。
+本节记录本项目相对 `Veyra-LocalizationPlus@816897cd` 与 `GTAVI-LocalizationPlus-Translations@v1.4.0` 的已落地对齐项及验证方式。
 
 ### 1. 后端识别引擎与桥接（已落地）
 

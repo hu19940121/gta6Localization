@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 // Web HUD presentation adapted from Veyra-LocalizationPlus v2.2.6.1 (816897cd):
+// Mission lyric positioning follows v2.2.6.2.
 // qml/Veyra/overlay/{MissionLyric,RadioLyricsOverlay,PoliceChannelOverlay,GameSubCaption}.qml & HudLanguage.js
 
 // Official lifted low-saturation vehicle & clothing palette from PoliceChannelOverlay.qml
@@ -84,32 +85,29 @@ const SVG_ICONS = {
   radioWave: `<svg viewBox="0 0 12 12" fill="currentColor"><rect x="2" y="6" width="1.5" height="5" rx=".5"/><rect x="5" y="1.5" width="1.5" height="9.5" rx=".5"/><rect x="8" y="4" width="1.5" height="7" rx=".5"/></svg>`
 };
 
-// 17 Story Song Cinematic Lyric Profiles (exact coordinates & metrics from MissionLyric.qml @ 816897cd)
-function missionStyle(x, y, anchor, face, tint, silver, space, tracking, cn, en, step) {
+// 17 Story Song Cinematic Lyric Profiles (font metrics from MissionLyric.qml @ 816897cd)
+function missionStyle(face, tint, silver, space, tracking, cn, en, step) {
   return {
-    x, y, anchor, face, tint, silver, space, tracking, step,
+    face, tint, silver, space, tracking, step,
     primary: Math.round(cn * (face === "cond" ? 0.6906077 : 0.6958942)),
     source: Math.round(en * (face === "cond" ? 0.7412898 : 0.6958942))
   };
 }
 function missionProfile(id) {
   switch (id) {
-    case "01": return missionStyle(1780, 950, 6, "italic", "#F9DDA4", "#E2E0D8", 3.41, 0.19, 46, 33, 36);
-    case "02": return missionStyle(960, 748, 5, "italic", "#FFE8C8", "#F6D8C5", 5.09, 0.32, 48, 33, 38);
-    case "03": return missionStyle(1749, 183, 6, "italic", "#F5DAB6", "#EFDDD0", 3.71, 0.23, 46, 33, 46);
-    case "04": return missionStyle(126, 150, 4, "italic", "#FFD2CC", "#FBECDD", 3.02, 0.25, 46, 33, 36);
-    case "05": case "06": case "07": case "08": case "09": case "10": case "11": {
-      const right = id === "05" || id === "07" || id === "11";
-      const y = ({ "06": 152, "07": 748, "09": 147 })[id] || 950;
-      return missionStyle(right ? 1784 : 126, y, right ? 6 : 4, "roman", "#FFE7BB", "#F4ECDD", 2.44, 0.33, 45, 32, 36);
-    }
-    case "12": return missionStyle(960, 950, 5, "cond", "#FFE7B3", "#FFF0ED", 2.44, 2.53, 48, 34, 37);
-    case "13": return missionStyle(126, 950, 4, "cond", "#F2D7F0", "#F6EADF", 1.61, 1.61, 47, 33, 37);
-    case "14": return missionStyle(960, 950, 5, "roman", "#F9D6CD", "#E2D6D9", 4.52, 0.67, 46, 32, 36);
-    case "15": return missionStyle(122, 127, 4, "cond", "#FFB688", "#F6E7D7", 1.44, 1.33, 46, 33, 36);
-    case "16": return missionStyle(122, 130, 4, "cond", "#FFDD8F", "#FFF3D5", 1.84, 1.61, 46, 33, 36);
-    case "17": return missionStyle(128, 124, 4, "italic", "#C8F6EE", "#F2F9FF", 3.36, 0.32, 46, 33, 36);
-    default: return missionStyle(960, 726, 5, "roman", "#FFE7BB", "#F4ECDD", 2.44, 0.33, 45, 32, 36);
+    case "01": return missionStyle("italic", "#F9DDA4", "#E2E0D8", 3.41, 0.19, 46, 33, 36);
+    case "02": return missionStyle("italic", "#FFE8C8", "#F6D8C5", 5.09, 0.32, 48, 33, 38);
+    case "03": return missionStyle("italic", "#F5DAB6", "#EFDDD0", 3.71, 0.23, 46, 33, 46);
+    case "04": return missionStyle("italic", "#FFD2CC", "#FBECDD", 3.02, 0.25, 46, 33, 36);
+    case "05": case "06": case "07": case "08": case "09": case "10": case "11":
+      return missionStyle("roman", "#FFE7BB", "#F4ECDD", 2.44, .33, 45, 32, 36);
+    case "12": return missionStyle("cond", "#FFE7B3", "#FFF0ED", 2.44, 2.53, 48, 34, 37);
+    case "13": return missionStyle("cond", "#F2D7F0", "#F6EADF", 1.61, 1.61, 47, 33, 37);
+    case "14": return missionStyle("roman", "#F9D6CD", "#E2D6D9", 4.52, 0.67, 46, 32, 36);
+    case "15": return missionStyle("cond", "#FFB688", "#F6E7D7", 1.44, 1.33, 46, 33, 36);
+    case "16": return missionStyle("cond", "#FFDD8F", "#FFF3D5", 1.84, 1.61, 46, 33, 36);
+    case "17": return missionStyle("italic", "#C8F6EE", "#F2F9FF", 3.36, 0.32, 46, 33, 36);
+    default: return missionStyle("roman", "#FFE7BB", "#F4ECDD", 2.44, 0.33, 45, 32, 36);
   }
 }
 
@@ -126,27 +124,20 @@ function estimateTextWidth(text, px, isHan, spacing) {
   return maxW;
 }
 
-function placeMissionLyric(design, textW, textH, firstCentre, vertical, obstacles, bottomLimit = 1080) {
+function placeMissionLyric(textW, textH, firstCentre, vertical, obstacles, bottomLimit = 1080) {
   const fit = Math.min(1, 1660 / Math.max(64, textW), 680 / Math.max(64, textH));
   const w = textW * fit;
   const h = textH * fit;
-  const anchorX = design.x + (vertical ? 16 : 0);
-  const rawX = design.anchor === 4 ? anchorX - 6 : design.anchor === 6 ? anchorX - w + 6 : anchorX - w / 2;
-  const x = Math.max(24, Math.min(1920 - w - 24, rawX));
-  const y = design.y - firstCentre * fit;
-  const above = 1080 * 0.748;
-  const below = 1080 * 0.86;
-  const low = Math.max(below, 950 - firstCentre * fit);
-  const preferred = design.y >= below ? low : y;
-  const candidates = [preferred, above - h, low, 96];
-  for (const top of candidates) {
-    if (top < 48 || top + h > bottomLimit || (top < below && top + h > above)) continue;
-    const collides = (obstacles || []).some(
-      (r) => r && r.width > 0 && r.height > 0 && x < r.x + r.width && x + w > r.x && top < r.y + r.height && top + h > r.y
-    );
-    if (!collides) return { x, y: top, width: w, height: h, fit };
+  const x = (vertical ? 1771 : 1790) - w;
+  const ceiling = Math.min(1080 * 0.748, bottomLimit);
+  let top = ceiling - h;
+  if (vertical) top = Math.min(top, 183 - firstCentre * fit);
+  const blockers = obstacles.filter(r => r.width > 0 && r.height > 0 &&
+    x < r.x + r.width && x + w > r.x).sort((a, b) => b.y - a.y);
+  for (const r of blockers) {
+    if (top < r.y + r.height && top + h > r.y) top = r.y - h - 8;
   }
-  return { x, y: Math.max(48, Math.min(bottomLimit - h, preferred)), width: w, height: h, fit };
+  return top >= 48 ? { x, y: top, width: w, height: h, fit } : null;
 }
 
 const SUPPORT_UNITS = new Set(["空中单位", "特警", "战术单位", "国安局", "军方", "坦克", "路障", "警犬", "水上单位", "海岸警卫队"]);
@@ -1167,7 +1158,8 @@ function renderMissionLyric(s, song) {
       : { x: 192, y: 920, width: 1536, height: 140 });
   }
 
-  const placed = placeMissionLyric(design, textW, textH, firstCentre, vertical, obstacles);
+  const placed = placeMissionLyric(textW, textH, firstCentre, vertical, obstacles);
+  if (!placed) return renderMissionLyric(s, null);
   const vw = window.innerWidth || 1920;
   const vh = window.innerHeight || 1080;
   const scale = Math.min(vw / 1920, vh / 1080);
@@ -1176,12 +1168,11 @@ function renderMissionLyric(s, song) {
 
   zone.dataset.songKey = key;
   box.classList.toggle("vertical", vertical);
-  const align = design.anchor === 4 ? "left" : design.anchor === 5 ? "center" : "right";
   Object.assign(box.style, {
     left: `${(stageLeft + placed.x * scale).toFixed(1)}px`,
     top: `${(stageTop + placed.y * scale).toFixed(1)}px`,
     width: `${(placed.width * scale).toFixed(1)}px`,
-    textAlign: align
+    textAlign: "right"
   });
 
   const zhFont = condensed ? '"MissionSansSC", var(--font-zh)' : '"MissionSerifSC", var(--font-zh)';
@@ -1390,7 +1381,7 @@ function renderStatus() {
     const packs = state.installed_languages || [];
     $("lang-pack-hint").textContent = packs.length
       ? "已检测语言包：" + packs.map((p) => `${p.locale}(${(p.resources || []).length}库)`).join(" · ")
-      : "未检测到 GameSub/languages/ 语言包：请手动下载 v1.3.0 pack.<语种>.zip 解压至此目录。";
+      : "未检测到 GameSub/languages/ 语言包：请手动下载 v1.4.0 pack.<语种>.zip 解压至此目录。";
   }
 
   $("btn-pause").textContent = state.paused ? "继续" : "暂停";

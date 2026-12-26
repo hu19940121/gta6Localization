@@ -30,7 +30,7 @@ from . import __version__
 from .config import GAMESUB_DIR, UserSettings, load_settings, save_settings
 from .hdmi import HdmiCapture, TV_DEVICE, tv_address
 from .tv_hud import control_tv_hud
-from .worker import GameSubWorkerBridge, list_installed_languages
+from .worker import CREDIT_TIMEOUT, GameSubWorkerBridge, list_installed_languages
 
 STATIC_DIR = Path(__file__).parent / "static"
 FONTS_DIR = GAMESUB_DIR / "ui" / "fonts"
@@ -114,6 +114,8 @@ class LocalizationRuntime:
         self.restarts = 0
         self._retries: deque[float] = deque()
         self._retry_at = 0.0
+        self._credit_retries = 0
+        self._credit_due = None
         self._recovery_task: asyncio.Task[None] | None = None
         self._audio_retry_at = 0.0
         self.log: deque[dict[str, str]] = deque(maxlen=80)
@@ -386,13 +388,33 @@ class LocalizationRuntime:
         await asyncio.to_thread(self.worker.start)
         self._retry_at = time.monotonic() + 3
 
+    def recovery_due(self, now: float) -> bool:
+        reason = self.worker.failure_reason()
+        if reason != CREDIT_TIMEOUT:
+            self._credit_due = None
+            start = self.worker.healthy_since
+            if not reason and start is not None and self.worker.last_credit_ts - start >= 60:
+                self._credit_retries = 0
+            return bool(reason)
+        delays = (5, 15, 30)
+        if self._credit_retries >= len(delays):
+            return False
+        if self._credit_due is None:
+            delay = delays[self._credit_retries]
+            self._credit_due = now + delay
+            self.note(f"音频确认超时，{delay} 秒后复查并尝试恢复")
+        return now >= self._credit_due
+
     async def recover(self) -> None:
         async with self.control_lock:
             now = time.monotonic()
             while self._retries and now - self._retries[0] > 120:
                 self._retries.popleft()
             reason = self.worker.failure_reason()
-            if reason and now >= self._retry_at and len(self._retries) < 3:
+            if reason and now >= self._retry_at and len(self._retries) < 3 and self.recovery_due(now):
+                if reason == CREDIT_TIMEOUT:
+                    self._credit_due = None
+                    self._credit_retries += 1
                 self._retries.append(now)
                 await self.restart_worker(reason)
             elif reason and len(self._retries) >= 3:
@@ -417,6 +439,7 @@ class LocalizationRuntime:
             "sanitized_blocks": capture.sanitized_blocks if capture else 0,
             "worker_dropped_frames": worker.dropped_frames,
             "in_flight_bytes": worker.in_flight_bytes,
+            "credit_observed_ms": round(worker.watchdog.wait * 1000),
             "credit_wait_ms": round((now - worker.last_credit_ts) * 1000) if worker.in_flight_bytes else 0,
             "caption_age_ms": worker.last_caption_age_ms,
             "recognition": worker.metrics,
@@ -480,6 +503,7 @@ class LocalizationRuntime:
         while True:
             await asyncio.sleep(0.08)
             now = time.monotonic()
+            self.worker.tick_watchdog(now)
             if self._recovery_task and self._recovery_task.done():
                 try:
                     self._recovery_task.result()
@@ -488,7 +512,7 @@ class LocalizationRuntime:
                 self._recovery_task = None
             if self._recovery_task is None and (
                 (self.audio_error and now >= self._audio_retry_at) or
-                (now >= self._retry_at and self.worker.failure_reason())
+                (now >= self._retry_at and self.recovery_due(now))
             ):
                 self._recovery_task = asyncio.create_task(self.recover())
             if now - last_heartbeat >= 2:
@@ -590,6 +614,8 @@ async def api_languages() -> dict[str, Any]:
 async def api_restart() -> dict[str, bool]:
     async with runtime.control_lock:
         runtime._retries.clear()
+        runtime._credit_retries = 0
+        runtime._credit_due = None
         await runtime.restart_worker("手动")
     return {"ok": True}
 

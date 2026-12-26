@@ -19,6 +19,12 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+
 public class MainActivity extends Activity {
     private static final long SAFE_ATTACH_DELAY_MS = 5000L;
 
@@ -26,6 +32,8 @@ public class MainActivity extends Activity {
     private TextView statusText;
     private Button hdmi;
     private String pendingUrl;
+    private int checkId;
+    private boolean checking;
     private final Runnable statusTick = new Runnable() {
         @Override public void run() {
             refreshStatus();
@@ -106,16 +114,7 @@ public class MainActivity extends Activity {
                 requestOverlay();
                 return;
             }
-            try {
-                HdmiAudioService.destination(currentUrl());
-            } catch (IllegalArgumentException e) {
-                Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
-                return;
-            }
-            pendingUrl = currentUrl();
-            if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != 0) {
-                requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 1);
-            } else startHdmi();
+            checkAndLaunch(true, false);
         });
         LinearLayout.LayoutParams audioLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, dp(48));
@@ -124,9 +123,9 @@ public class MainActivity extends Activity {
 
         LinearLayout row1 = makeRow();
         Button btnStart = makeButton("仅显示字幕（停止取音）", "#D95D98", "#F38DBD");
-        btnStart.setOnClickListener(v -> launchOverlayDelayed(currentUrl(), false));
+        btnStart.setOnClickListener(v -> checkAndLaunch(false, false));
         Button btnDemo = makeButton("开启演示预览 (5秒后挂起)", "#2B5E8A", "#56A8EE");
-        btnDemo.setOnClickListener(v -> launchOverlayDelayed(withDemo(currentUrl()), false));
+        btnDemo.setOnClickListener(v -> checkAndLaunch(false, true));
         row1.addView(btnStart, weightLp(0, dp(10)));
         row1.addView(btnDemo, weightLp(dp(10), 0));
         card.addView(row1);
@@ -137,6 +136,7 @@ public class MainActivity extends Activity {
         r2Lp.topMargin = dp(12);
         Button btnHide = makeButton("隐藏字幕 (保留免ADB遥控)", "#2E3548", "#8EA4C8");
         btnHide.setOnClickListener(v -> {
+            cancelCheck();
             Intent svc = new Intent(this, HudOverlayService.class);
             svc.setAction(HudOverlayService.ACTION_HIDE);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -149,6 +149,7 @@ public class MainActivity extends Activity {
         });
         Button btnStop = makeButton("彻底退出服务", "#3A232B", "#D95B6E");
         btnStop.setOnClickListener(v -> {
+            cancelCheck();
             stopService(new Intent(this, HdmiAudioService.class));
             stopService(new Intent(this, HudOverlayService.class));
             refreshStatus();
@@ -171,6 +172,7 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onPause() {
+        cancelCheck();
         statusText.removeCallbacks(statusTick);
         super.onPause();
     }
@@ -187,14 +189,88 @@ public class MainActivity extends Activity {
         launchOverlayDelayed(pendingUrl, true);
     }
 
-    private String currentUrl() {
-        String s = urlInput.getText().toString().trim();
-        return s.isEmpty() ? HudOverlayService.DEFAULT_URL : s;
+    private void cancelCheck() {
+        checkId++;
+        checking = false;
     }
 
-    private String withDemo(String url) {
-        if (url.contains("demo=1")) return url;
-        return url + (url.contains("?") ? "&demo=1" : "?demo=1");
+    private void checkAndLaunch(boolean audio, boolean demo) {
+        if (checking) return;
+        if (!Settings.canDrawOverlays(this)) { requestOverlay(); return; }
+        String input = urlInput.getText().toString().trim();
+        if (!HudOverlayService.isValidHttpUrl(input)) {
+            addressError("地址格式有误，请填写 http://电脑IP:端口");
+            return;
+        }
+        Uri uri = Uri.parse(input);
+        Uri.Builder builder = uri.buildUpon().clearQuery().fragment(null);
+        for (String key : uri.getQueryParameterNames()) {
+            if (!key.equals("theme") && !key.equals("demo") && !key.equals("scene"))
+                builder.appendQueryParameter(key, uri.getQueryParameter(key));
+        }
+        String base = builder.appendQueryParameter("theme", "transparent").build().toString();
+        if (audio) {
+            try { HdmiAudioService.destination(base); }
+            catch (IllegalArgumentException e) { addressError(e.getMessage()); return; }
+        }
+        checking = true;
+        final int id = ++checkId;
+        refreshStatus();
+        new Thread(() -> {
+            boolean valid = isHudPage(base);
+            runOnUiThread(() -> {
+                if (id != checkId || isFinishing() || isDestroyed()) return;
+                checking = false;
+                refreshStatus();
+                if (!input.equals(urlInput.getText().toString().trim())) return;
+                if (!valid) {
+                    addressError("连接不到字幕服务，请核对电脑 IP、端口及服务是否开启");
+                    return;
+                }
+                urlInput.setText(base);
+                if (!audio) {
+                    launchOverlayDelayed(demo ? base + "&demo=1" : base, false);
+                    return;
+                }
+                pendingUrl = base;
+                if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) != 0)
+                    requestPermissions(new String[]{android.Manifest.permission.RECORD_AUDIO}, 1);
+                else startHdmi();
+            });
+        }, "HUD-address-check").start();
+    }
+
+    private void addressError(String message) {
+        urlInput.requestFocus();
+        urlInput.setError(message);
+    }
+
+    private static boolean isHudPage(String url) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(url).openConnection();
+            connection.setConnectTimeout(2500);
+            connection.setReadTimeout(2500);
+            connection.setUseCaches(false);
+            connection.setInstanceFollowRedirects(false);
+            if (connection.getResponseCode() != 200) return false;
+            try (InputStream stream = connection.getInputStream()) {
+                byte[] prefix = new byte[4096];
+                int size = 0;
+                while (size < prefix.length) {
+                    int n = stream.read(prefix, size, prefix.length - size);
+                    if (n < 0) break;
+                    size += n;
+                    String html = new String(prefix, 0, size, StandardCharsets.UTF_8);
+                    if (html.contains("id=\"hud\"") && html.contains("/static/hud.css")) return true;
+                }
+            }
+        } catch (IOException | RuntimeException ignored) {
+            return false;
+        } finally {
+            if (connection != null) connection.disconnect();
+        }
+        return false;
     }
 
     private void requestOverlay() {
@@ -212,10 +288,8 @@ public class MainActivity extends Activity {
             return;
         }
         if (!withAudio) stopService(new Intent(this, HdmiAudioService.class));
-        String baseUrl = currentUrl();
         getSharedPreferences(HudOverlayService.PREFS, MODE_PRIVATE)
                 .edit()
-                .putString(HudOverlayService.KEY_URL, withAudio ? targetUrl : baseUrl)
                 .putBoolean(HudOverlayService.KEY_AUTO_START, true)
                 .apply();
         Intent svc = new Intent(this, HudOverlayService.class);
@@ -231,10 +305,11 @@ public class MainActivity extends Activity {
     }
 
     private void refreshStatus() {
+        if (checking) { statusText.setText("正在检查电脑字幕服务…"); return; }
         boolean perm = Settings.canDrawOverlays(this);
         boolean visible = HudOverlayService.isRunning();
         boolean alive = HudOverlayService.isServiceAlive();
-        String stateLabel = visible ? "悬浮窗显示中" : (alive ? "后台待命中 (Wi-Fi:" + HudOverlayService.CONTROL_PORT + ")" : "未运行");
+        String stateLabel = visible ? (HudOverlayService.isPageReady() ? "悬浮窗显示中" : "等待电脑字幕服务") : (alive ? "后台待命中 (Wi-Fi:" + HudOverlayService.CONTROL_PORT + ")" : "未运行");
         String audio = HdmiAudioService.status();
         hdmi.setText(audio.isEmpty() ? "开启 HDMI 取音和字幕" : "停止 HDMI 取音（保留字幕）");
         statusText.setText((perm ? "已授权悬浮窗" : "未授权悬浮窗") + "   ·   " + stateLabel

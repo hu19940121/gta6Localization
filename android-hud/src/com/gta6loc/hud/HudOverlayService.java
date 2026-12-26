@@ -21,6 +21,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.webkit.WebResourceError;
 import android.webkit.WebResourceRequest;
+import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
@@ -36,7 +37,7 @@ import java.nio.charset.StandardCharsets;
 
 public class HudOverlayService extends Service {
     private static final String TAG = "Gta6HudOverlay";
-    public static final String VERSION = "1.2.0";
+    public static final String VERSION = "1.2.1";
     public static final String PREFS = "gta6_hud_prefs";
     public static final String KEY_URL = "hud_url";
     public static final String KEY_AUTO_START = "auto_start";
@@ -62,15 +63,70 @@ public class HudOverlayService extends Service {
     private volatile boolean stopping = false;
 
     private final Handler handler = new Handler(Looper.getMainLooper());
-    private final Runnable retryLoad = new Runnable() {
-        @Override
-        public void run() {
-            if (!stopping && overlayVisible && webView != null && activeUrl != null) {
-                Log.i(TAG, "Retrying HUD URL: " + activeUrl);
-                webView.loadUrl(activeUrl);
-            }
-        }
+    private long retryDelay = 3500;
+    private int navigation;
+    private static volatile boolean pageReady;
+    private final Runnable retryLoad = () -> {
+        if (!stopping && overlayVisible && webView != null) loadHidden(activeUrl);
     };
+
+    public static boolean isPageReady() { return pageReady; }
+
+    // Never expose Chromium's error page or an unrelated server over HDMI.
+    private void loadHidden(String url) {
+        handler.removeCallbacks(retryLoad);
+        final int id = ++navigation;
+        pageReady = false;
+        webView.setVisibility(View.INVISIBLE);
+        webView.stopLoading();
+        webView.setWebViewClient(new WebViewClient() {
+            private boolean failed;
+
+            private boolean current(WebView view) {
+                return !failed && !stopping && id == navigation && view == webView;
+            }
+
+            private void retry(WebView view) {
+                if (!current(view)) return;
+                failed = true;
+                pageReady = false;
+                view.setVisibility(View.INVISIBLE);
+                Log.w(TAG, "HUD unavailable, retrying hidden in " + retryDelay + " ms");
+                handler.postDelayed(retryLoad, retryDelay);
+                retryDelay = Math.min(30000L, retryDelay * 2);
+            }
+
+            @Override public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
+                if (req.isForMainFrame()) retry(view);
+            }
+
+            @Override public void onReceivedHttpError(WebView view, WebResourceRequest req, WebResourceResponse res) {
+                if (req.isForMainFrame()) retry(view);
+            }
+
+            @Override public void onPageFinished(WebView view, String finishedUrl) {
+                if (!current(view) || !finishedUrl.equals(view.getUrl())) return;
+                view.evaluateJavascript("!!(document.getElementById('hud') && "
+                        + "document.body.dataset.theme === 'transparent' && typeof renderAll === 'function' "
+                        + "&& getComputedStyle(document.getElementById('hud')).position === 'fixed')", ok -> {
+                    if (!current(view) || !finishedUrl.equals(view.getUrl())) return;
+                    if (!"true".equals(ok)) { retry(view); return; }
+                    view.postVisualStateCallback(id, new WebView.VisualStateCallback() {
+                        @Override public void onComplete(long requestId) {
+                            if (!current(view) || !finishedUrl.equals(view.getUrl())) return;
+                            retryDelay = 3500;
+                            pageReady = true;
+                            view.setVisibility(View.VISIBLE);
+                            saveDefaultIfLive(url);
+                            Log.i(TAG, "Transparent HUD ready");
+                        }
+                    });
+                });
+            }
+        });
+        webView.loadUrl(url);
+    }
+
     private Runnable pendingAttach;
 
     public static boolean isRunning() {
@@ -149,7 +205,6 @@ public class HudOverlayService extends Service {
             String extraUrl = intent.getStringExtra("url");
             if (isValidHttpUrl(extraUrl)) {
                 url = extraUrl.trim();
-                saveDefaultIfLive(url);
             }
         }
         activeUrl = url;
@@ -163,7 +218,7 @@ public class HudOverlayService extends Service {
             pendingAttach = () -> {
                 pendingAttach = null;
                 if (!stopping) {
-                    attachAndLoad(targetUrl, false);
+                    attachAndLoad(targetUrl);
                 }
             };
             handler.postDelayed(pendingAttach, delayMs);
@@ -171,8 +226,7 @@ public class HudOverlayService extends Service {
             return START_STICKY;
         }
 
-        boolean reloadOnly = ACTION_RELOAD.equals(action);
-        attachAndLoad(activeUrl, reloadOnly);
+        attachAndLoad(activeUrl);
         return START_STICKY;
     }
 
@@ -189,24 +243,15 @@ public class HudOverlayService extends Service {
         }
     }
 
-    private void attachAndLoad(String url, boolean reloadOnly) {
+    private void attachAndLoad(String url) {
         cancelPendingAttach();
         if (!Settings.canDrawOverlays(this)) {
             Log.e(TAG, "Missing SYSTEM_ALERT_WINDOW when attaching overlay.");
             return;
         }
-        boolean newlyAttached = (rootView == null);
         ensureOverlayAttached();
-        handler.removeCallbacks(retryLoad);
-        if (webView != null) {
-            if (reloadOnly && !newlyAttached) {
-                Log.i(TAG, "Reloading HUD WebView");
-                webView.reload();
-            } else {
-                Log.i(TAG, "Loading HUD URL: " + url);
-                webView.loadUrl(url);
-            }
-        }
+        retryDelay = 3500;
+        loadHidden(url);
         overlayVisible = true;
     }
 
@@ -241,19 +286,7 @@ public class HudOverlayService extends Service {
         ws.setBuiltInZoomControls(false);
         ws.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
 
-        webView.setWebViewClient(new WebViewClient() {
-            @Override
-            public void onReceivedError(WebView view, WebResourceRequest req, WebResourceError err) {
-                if (req != null && req.isForMainFrame()) {
-                    Log.w(TAG, "Main frame load error (" + err.getErrorCode() + "): " + err.getDescription());
-                    view.loadDataWithBaseURL(null, "<html><body style='background:transparent'></body></html>",
-                            "text/html", "utf-8", null);
-                    handler.removeCallbacks(retryLoad);
-                    handler.postDelayed(retryLoad, 3500);
-                }
-            }
-        });
-
+        webView.setVisibility(View.INVISIBLE);
         rootView.addView(webView, new FrameLayout.LayoutParams(
                 FrameLayout.LayoutParams.MATCH_PARENT,
                 FrameLayout.LayoutParams.MATCH_PARENT));
@@ -279,11 +312,13 @@ public class HudOverlayService extends Service {
 
     private void detachOverlay() {
         overlayVisible = false;
+        pageReady = false;
+        navigation++;
         handler.removeCallbacks(retryLoad);
         if (webView != null) {
             try {
                 webView.stopLoading();
-                webView.loadUrl("about:blank");
+                webView.setVisibility(View.INVISIBLE);
                 webView.destroy();
             } catch (Throwable ignored) {}
             webView = null;
@@ -359,17 +394,16 @@ public class HudOverlayService extends Service {
                     return;
                 }
                 nextUrl = decoded;
-                saveDefaultIfLive(nextUrl);
             }
             activeUrl = nextUrl;
             final String loadTarget = nextUrl;
-            handler.post(() -> attachAndLoad(loadTarget, false));
+            handler.post(() -> attachAndLoad(loadTarget));
             writeJson(client, 200, statusJson(true, true, loadTarget));
             return;
         }
         if ("/reload".equals(path)) {
             final String loadTarget = activeUrl;
-            handler.post(() -> attachAndLoad(loadTarget, true));
+            handler.post(() -> attachAndLoad(loadTarget));
             writeJson(client, 200, statusJson(true, true, loadTarget));
             return;
         }
@@ -389,10 +423,13 @@ public class HudOverlayService extends Service {
         writeJson(client, 404, "{\"ok\":false,\"message\":\"not found\"}");
     }
 
-    private static boolean isValidHttpUrl(String url) {
+    static boolean isValidHttpUrl(String url) {
         if (url == null) return false;
-        String u = url.trim().toLowerCase();
-        return u.startsWith("http://") || u.startsWith("https://");
+        try {
+            java.net.URI u = java.net.URI.create(url.trim());
+            return ("http".equalsIgnoreCase(u.getScheme()) || "https".equalsIgnoreCase(u.getScheme()))
+                    && u.getHost() != null && u.getUserInfo() == null && u.getPort() != 0 && u.getPort() <= 65535;
+        } catch (IllegalArgumentException e) { return false; }
     }
 
     private static String escapeJson(String s) {
@@ -403,6 +440,7 @@ public class HudOverlayService extends Service {
     private static String statusJson(boolean ok, boolean visible, String url) {
         return "{\"ok\":" + ok
                 + ",\"service\":true"
+                + ",\"ready\":" + pageReady
                 + ",\"running\":" + visible
                 + ",\"version\":\"" + VERSION + "\""
                 + ",\"url\":\"" + escapeJson(url) + "\"}";
